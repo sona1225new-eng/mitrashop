@@ -713,12 +713,38 @@
 .l2-footer a:hover { color: #fff; }
 .l2-footer__newsletter p { margin: 0; color: #c5b9dd; font-size: 9px; line-height: 1.6; }
 .l2-footer__newsletter form { width: 100%; height: 42px; display: flex; margin-top: 5px; border: 1px solid rgba(242,237,255,.24); border-radius: 3px; }
-.l2-footer__newsletter input { min-width: 0; flex: 1; border: 0; outline: 0; padding: 0 10px; color: #fff; background: transparent; font-size: 10px; }
+.l2-footer__newsletter input { min-width: 0; flex: 1; border: 0; outline: 0; padding: 0 10px; color: #fff; background: transparent; font-size: 14px; }
 .l2-footer__newsletter input::placeholder { color: #b8a9d2; }
 .l2-footer__newsletter button { width: 42px; border: 0; color: #fff; background: var(--l2-theme-accent); cursor: pointer; }
 .l2-footer__newsletter button:hover { background: var(--l2-theme-primary); }
 .l2-footer__bottom { min-height: 62px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid rgba(242,237,255,.14); color: #b8a9d2; font-size: 9px; }
 .l2-footer__bottom div { display: flex; gap: 20px; }
+.l2-footer__top > div:not(.l2-footer__brand) > a,
+.l2-footer__brand > a,
+.l2-footer__bottom a { position: relative; display: inline-block; transition: color .2s ease, transform .2s ease; }
+.l2-footer__top > div:not(.l2-footer__brand) > a::after,
+.l2-footer__brand > a::after,
+.l2-footer__bottom a::after { position: absolute; right: 0; bottom: -3px; left: 0; height: 1px; background: currentColor; content: ""; transform: scaleX(0); transform-origin: left; transition: transform .2s ease; }
+.l2-footer__top > div:not(.l2-footer__brand) > a:hover,
+.l2-footer__brand > a:hover { transform: translateX(3px); }
+.l2-footer__top > div:not(.l2-footer__brand) > a:hover::after,
+.l2-footer__brand > a:hover::after,
+.l2-footer__bottom a:hover::after { transform: scaleX(1); }
+.l2-footer__bottom a:hover { transform: translateY(-2px) rotate(-2deg); }
+.l2-footer__newsletter input:focus-visible,
+.l2-footer__newsletter button:focus-visible { outline: 3px solid #d6c6ff; outline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .l2-footer__top > div:not(.l2-footer__brand) > a,
+  .l2-footer__brand > a,
+  .l2-footer__bottom a,
+  .l2-footer__top > div:not(.l2-footer__brand) > a::after,
+  .l2-footer__brand > a::after,
+  .l2-footer__bottom a::after { transition: none; }
+  .l2-footer__top > div:not(.l2-footer__brand) > a:hover,
+  .l2-footer__brand > a:hover,
+  .l2-footer__bottom a:hover { transform: none; }
+}
 
 @media (max-width: 900px) {
   .l2-shell { width: min(760px, calc(100% - 36px)); }
