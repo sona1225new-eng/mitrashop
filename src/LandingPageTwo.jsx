@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { products } from "./App.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
@@ -567,13 +568,13 @@ export function ProductCard({ product }) {
   return (
     <article className="l2-product">
       <div className="l2-product__media">
-        <a href={`/product/${product.id}`} aria-label={`View ${product.name}`}><img src={imageUrl(product.image)} alt={product.name} loading="lazy" /></a>
+        <Link href={`/product/${product.id}`} aria-label={`View ${product.name}`}><img src={imageUrl(product.image)} alt={product.name} loading="lazy" /></Link>
         {product.badge && <span>{product.badge}</span>}
         <button type="button" aria-label={`${isSaved ? "Remove" : "Add"} ${product.name} ${isSaved ? "from" : "to"} wishlist`} aria-pressed={isSaved} onClick={() => toggleWishlist(product)}>{isSaved ? "♥" : "♡"}</button>
       </div>
       <div className="l2-product__body">
         <p>{product.category}</p>
-        <h3><a href={`/product/${product.id}`}>{product.name}</a></h3>
+        <h3><Link href={`/product/${product.id}`}>{product.name}</Link></h3>
         <div className="l2-product__rating"><span>★★★★★</span><small>{product.reviews} reviews</small></div>
         <div className="l2-product__buy">
           <div><strong>{rupees(product.price)}</strong>{product.oldPrice && <del>{rupees(product.oldPrice)}</del>}</div>

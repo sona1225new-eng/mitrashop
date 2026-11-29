@@ -57,17 +57,17 @@ function CompactProductCard({ product }) {
   return (
     <article className="shop-recommendation-card">
       <div className="shop-recommendation-card__media">
-        <a href={`/product/${product.id}`} aria-label={`View ${product.name}`}>
+        <Link href={`/product/${product.id}`} aria-label={`View ${product.name}`}>
           {product.image
             ? <Image src={imageUrl(product.image, 480)} alt={product.name} fill sizes="(min-width: 1280px) 16vw, (min-width: 768px) 25vw, 50vw" unoptimized loading="lazy" />
             : <span className="shop-recommendation-card__placeholder" role="img" aria-label={`${product.name} image unavailable`}>Image unavailable</span>}
-        </a>
+        </Link>
         {product.sponsored && <span className="shop-recommendation-card__sponsored">Sponsored</span>}
         <button className={`shop-recommendation-card__heart${saved ? " is-saved" : ""}`} type="button" aria-label={`${saved ? "Remove" : "Add"} ${product.name} ${saved ? "from" : "to"} wishlist`} aria-pressed={saved} onClick={() => toggleWishlist(product)}>{saved ? "♥" : "♡"}</button>
       </div>
       <div className="shop-recommendation-card__body">
         <span>{product.brand || brandFor(product)}</span>
-        <h3><a href={`/product/${product.id}`}>{product.name}</a></h3>
+        <h3><Link href={`/product/${product.id}`}>{product.name}</Link></h3>
         <strong>{money(product.price)}</strong>
       </div>
     </article>
@@ -203,19 +203,8 @@ function WishlistPage() {
 function CategoryPage({ slug }) {
   const match = findCategoryBySlug(slug);
   const category = match?.category || pdfCategories[0];
-  const initialSubcategory = match?.subcategory || null;
-
-  const [activeSubSlug, setActiveSubSlug] = useState(initialSubcategory?.slug || null);
-
-  useEffect(() => {
-    const updatedMatch = findCategoryBySlug(slug);
-    setActiveSubSlug(updatedMatch?.subcategory?.slug || null);
-  }, [slug]);
-
-  const activeSubcategory = useMemo(() => {
-    if (!activeSubSlug || !category.subcategories) return null;
-    return category.subcategories.find((s) => s.slug === activeSubSlug) || null;
-  }, [activeSubSlug, category]);
+  const activeSubcategory = match?.subcategory || null;
+  const parentSubcategory = match?.parentSubcategory || null;
 
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
@@ -277,68 +266,17 @@ function CategoryPage({ slug }) {
     { label: "Shop", href: "/landing-page-two" },
     { label: category.name, href: activeSubcategory ? `/category/${category.slug}` : undefined },
   ];
+  if (parentSubcategory) {
+    breadcrumbItems.push({ label: parentSubcategory.name, href: `/category/${parentSubcategory.slug}` });
+  }
   if (activeSubcategory) {
     breadcrumbItems.push({ label: activeSubcategory.name });
   }
 
   const pageTitle = activeSubcategory ? activeSubcategory.name : category.name;
   const pageDescription = activeSubcategory
-    ? `Explore our verified selection of ${activeSubcategory.name} in the ${category.name} catalog.`
+    ? `Explore our verified selection of ${activeSubcategory.name} in the ${parentSubcategory?.name || category.name} catalog.`
     : category.description;
-
-  /* ---- Subcategory image mapping (Unsplash thumbnails by keyword) ---- */
-  const subcatImages = {
-    "raspberry-pi": "photo-1587825045005-5b02ecf2ff3c",
-    "boards-compatible-with-arduino": "photo-1553406830-ef2513450d76",
-    "nodemcu-esp": "photo-1558002038-1055907df827",
-    "stm": "photo-1518770660439-4636190af475",
-    "color-sensors": "photo-1519389950473-47ba0277781c",
-    "current-sensors": "photo-1581092160562-40aa08e78837",
-    "distance-sensors": "photo-1519389950473-47ba0277781c",
-    "temperature-humidity-sensors": "photo-1519389950473-47ba0277781c",
-    "ir-motion-sensors": "photo-1519389950473-47ba0277781c",
-    "light-sensors": "photo-1509391366360-2e959784a276",
-    "ics": "photo-1553406830-ef2513450d76",
-    "resistors": "photo-1607604276583-eef5d076aa5f",
-    "capacitors": "photo-1607604276583-eef5d076aa5f",
-    "lithium-ion-battery-packs": "photo-1625842268584-8f3296236761",
-    "batteries": "photo-1625842268584-8f3296236761",
-    "adapters": "photo-1625842268584-8f3296236761",
-    "chargers": "photo-1625842268584-8f3296236761",
-    "iot-boards-and-modules": "photo-1558002038-1055907df827",
-    "bluetooth": "photo-1558002038-1055907df827",
-    "wireless": "photo-1558002038-1055907df827",
-    "gps-modules": "photo-1558002038-1055907df827",
-    "push-button-switches": "photo-1581092334651-ddf26d9a09d0",
-    "relays": "photo-1581092334651-ddf26d9a09d0",
-    "leds": "photo-1509391366360-2e959784a276",
-    "led-strips-controllers": "photo-1509391366360-2e959784a276",
-    "dc-motors": "photo-1581092160562-40aa08e78837",
-    "servo-motors": "photo-1581092160562-40aa08e78837",
-    "stepper-motors": "photo-1581092160562-40aa08e78837",
-    "motor-drivers": "photo-1581092160562-40aa08e78837",
-    "jumper-wires": "photo-1558494949-ef010cbdcc31",
-    "power-cables": "photo-1558494949-ef010cbdcc31",
-    "3d-printers-pens": "photo-1634838080334-28befa9efe80",
-    "3d-printer-filaments": "photo-1634838080334-28befa9efe80",
-    "3d-printer-parts": "photo-1634838080334-28befa9efe80",
-    "smd-capacitors": "photo-1607604276583-eef5d076aa5f",
-    "smd-resistors": "photo-1607604276583-eef5d076aa5f",
-    "drone-controllers": "photo-1485827404703-89b55fcc595e",
-    "drone-frames": "photo-1485827404703-89b55fcc595e",
-    "drone-motors-sub": "photo-1485827404703-89b55fcc595e",
-    "soldering-accessories": "photo-1581092160562-40aa08e78837",
-    "multimeters": "photo-1581092160562-40aa08e78837",
-    "tools": "photo-1581092160562-40aa08e78837",
-    "oled": "photo-1597733336794-12d05021d510",
-    "lcd": "photo-1597733336794-12d05021d510",
-    "tft-touch": "photo-1597733336794-12d05021d510",
-  };
-
-  function getSubcatImage(sub) {
-    if (subcatImages[sub.slug]) return imageUrl(subcatImages[sub.slug], 400);
-    return imageUrl(category.image, 400);
-  }
 
   const filters = (
     <div className="shop-filter-content">
@@ -385,10 +323,10 @@ function CategoryPage({ slug }) {
         <legend>All Departments</legend>
         <div className="shop-cat-sidebar-list">
           {(departmentsExpanded ? pdfCategories : pdfCategories.slice(0, 5)).map((c) => (
-            <a className={`shop-category-filter ${c.slug === category.slug ? "is-current" : ""}`} href={`/category/${c.slug}`} key={c.slug}>
+            <Link className={`shop-category-filter ${c.slug === category.slug ? "is-current" : ""}`} href={`/category/${c.slug}`} key={c.slug}>
               <span>{c.name}</span>
               <span className="shop-cat-filter-count">{c.productIds?.length || 0} ›</span>
-            </a>
+            </Link>
           ))}
         </div>
         {pdfCategories.length > 5 && <button className="shop-departments-toggle" type="button" aria-expanded={departmentsExpanded} onClick={() => setDepartmentsExpanded((expanded) => !expanded)}>{departmentsExpanded ? "Show fewer" : "Show more"}</button>}
@@ -396,207 +334,130 @@ function CategoryPage({ slug }) {
     </div>
   );
 
-  /* ---------- Determine view mode ----------
-     - Main category page (no activeSubcategory): show Robu.in-style subcategory image grid
-     - Subcategory drilled in (activeSubcategory set): show product listing with filters */
-  const showSubcategoryGrid = !activeSubcategory && category.subcategories && category.subcategories.length > 0;
-  const subcategoryGridClass = category.subcategories?.length < 6
-    ? ` robu-subcat-grid--${category.subcategories.length}`
-    : "";
+  const subcategoryItems = parentSubcategory?.subcategories || category.subcategories || [];
+  const subcategoryScope = parentSubcategory || category;
+  const nestedSubcategories = !parentSubcategory ? activeSubcategory?.subcategories || [] : [];
+  const productGrid = (
+    <div className="shop-product-grid">
+      {filtered.slice(0, visibleCount).map((product) => (
+        <ProductCard key={product.id} product={product} categoryListing />
+      ))}
+      {!filtered.length && (
+        <div className="shop-no-results">
+          <h2>{baseProducts.length ? "No products match your filters" : "No products listed yet"}</h2>
+          <p>
+            {baseProducts.length
+              ? "Adjust your filters to see more products in this category."
+              : `We’re preparing ${pageTitle} products for the Mitra Shop catalog.`}
+          </p>
+          {baseProducts.length > 0 && (
+            <button className="shop-button shop-button--outline" type="button" onClick={resetFilters}>Clear filters</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+  const departmentGuide = (
+    <section className="robu-dept-balance__info shop-category-guide" aria-labelledby="shop-department-guide-title">
+      <div className="shop-category-guide__copy">
+        <span className="shop-eyebrow">DEPARTMENT GUIDE</span>
+        <h2 id="shop-department-guide-title">About {pageTitle}</h2>
+      </div>
+      <div className="robu-dept-assurances">
+        <span>✓ Genuine Tested Hardware</span>
+        <span>✓ Fast PAN-India Dispatch</span>
+        <span>✓ Maker Technical Support</span>
+      </div>
+    </section>
+  );
 
   return (
     <div className="shop-container shop-category-page">
       <Breadcrumbs items={breadcrumbItems} />
+      <section className="shop-category-summary">
+        <header className="shop-category-intro">
+          <span className="shop-eyebrow">SHOP BY CATEGORY</span>
+          <h1 className="robu-cat-title">{pageTitle}</h1>
+          <p className="robu-cat-description">{pageDescription}</p>
+        </header>
 
-      {/* ---- Category Heading (Robu.in style) ---- */}
-      <h1 className="robu-cat-title">{pageTitle}</h1>
-
-      {/* ---- Category Description Paragraphs ---- */}
-      <div className="robu-cat-description">
-        <p>{category.description}</p>
-        {activeSubcategory ? (
-          <p>
-            Currently viewing <strong>{activeSubcategory.name}</strong> in {category.name}.
-            Every listing is verified for quality and backed by <strong>Mitra Shop&apos;s maker-friendly support</strong>.
-          </p>
-        ) : (
-          category.subcategories && category.subcategories.length > 0 && (
-            <p>
-              Browse our carefully organised subcategories below to find exactly what you need.
-              Every listing is verified for quality and backed by <strong>Mitra Shop&apos;s maker-friendly support</strong>.
-              {category.productIds && category.productIds.length > 0 && (
-                <> We currently stock <strong>{category.productIds.length} product{category.productIds.length !== 1 ? "s" : ""}</strong> across this department.</>
-              )}
-            </p>
-          )
+        {subcategoryItems.length > 0 && (
+          <nav className="robu-subcat-pills" aria-label={`${subcategoryScope.name} subcategories`}>
+            <Link
+              href={`/category/${subcategoryScope.slug}`}
+              className={`robu-subcat-pill${!activeSubcategory ? " is-active" : ""}`}
+            >
+              All {subcategoryScope.name}
+            </Link>
+            {subcategoryItems.map((sub) => {
+              const count = sub.productIds?.length || 0;
+              const isActive = activeSubcategory?.slug === sub.slug;
+              return (
+                <Link
+                  key={sub.slug}
+                  href={`/category/${sub.slug}`}
+                  className={`robu-subcat-pill${isActive ? " is-active" : ""}`}
+                >
+                  <span>{sub.name}</span>
+                  {count > 0 && <b>{count}</b>}
+                </Link>
+              );
+            })}
+          </nav>
         )}
+
+        {nestedSubcategories.length > 0 && (
+          <nav className="robu-subcat-pills robu-subcat-pills--nested" aria-label={`${activeSubcategory.name} subcategories`}>
+            <Link
+              href={`/category/${activeSubcategory.slug}`}
+              className={`robu-subcat-pill${!parentSubcategory ? " is-active" : ""}`}
+            >
+              All {activeSubcategory.name}
+            </Link>
+            {nestedSubcategories.map((sub) => (
+              <Link
+                key={sub.slug}
+                href={`/category/${sub.slug}`}
+                className={`robu-subcat-pill${activeSubcategory?.slug === sub.slug ? " is-active" : ""}`}
+              >
+                <span>{sub.name}</span>
+                {sub.productIds?.length > 0 && <b>{sub.productIds.length}</b>}
+              </Link>
+            ))}
+          </nav>
+        )}
+
+        {departmentGuide}
+      </section>
+
+      <div className="shop-category-toolbar">
+        <div>
+          <strong>{filtered.length}</strong> {filtered.length === 1 ? "product" : "products"} available
+        </div>
+        <div className="shop-category-controls">
+          <button className="shop-filter-toggle" type="button" aria-expanded={filterOpen} aria-controls="shop-filter-drawer" onClick={() => setFilterOpen(true)}>☷ Filters</button>
+          <label>
+            Sort by{" "}
+            <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="popular">Popularity</option>
+              <option value="low">Price: Low to High</option>
+              <option value="high">Price: High to Low</option>
+              <option value="new">Newest Arrivals</option>
+              <option value="rating">Customer Rating</option>
+            </select>
+          </label>
+        </div>
       </div>
 
-      {/* ======== VIEW A: Subcategory Image Grid (Robu.in layout) ======== */}
-      {showSubcategoryGrid && (
-        <div className={`robu-subcat-grid${subcategoryGridClass}`}>
-          {category.subcategories.map((sub) => {
-            const count = sub.productIds ? sub.productIds.length : 0;
-            return (
-              <a
-                key={sub.slug}
-                className="robu-subcat-card"
-                href={`/category/${sub.slug}`}
-                onClick={(e) => { e.preventDefault(); setActiveSubSlug(sub.slug); }}
-              >
-                <div className="robu-subcat-card__img">
-                  <img src={getSubcatImage(sub)} alt={sub.name} loading="lazy" />
-                </div>
-                <span className="robu-subcat-card__name">{sub.name}</span>
-                {count > 0 && <span className="robu-subcat-card__count">{count} product{count !== 1 ? "s" : ""}</span>}
-              </a>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ======== VIEW B: Product Listing (subcategory drilled-in or no subcategories) ======== */}
-      {!showSubcategoryGrid && (
-        <>
-          {/* Subcategory Navigation Pills */}
-          {category.subcategories && category.subcategories.length > 0 && (
-            <nav className="robu-subcat-pills" aria-label={`${category.name} subcategories`}>
-              <button
-                type="button"
-                className={`robu-subcat-pill${!activeSubcategory ? " is-active" : ""}`}
-                onClick={() => setActiveSubSlug(null)}
-              >
-                ← All {category.name}
-              </button>
-              {category.subcategories.map((sub) => {
-                const count = sub.productIds ? sub.productIds.length : 0;
-                const isActive = activeSubcategory?.slug === sub.slug;
-                return (
-                  <button
-                    key={sub.slug}
-                    type="button"
-                    className={`robu-subcat-pill${isActive ? " is-active" : ""}`}
-                    onClick={() => setActiveSubSlug(sub.slug)}
-                  >
-                    <span>{sub.name}</span>
-                    {count > 0 && <b>{count}</b>}
-                  </button>
-                );
-              })}
-            </nav>
+      <div className="shop-category-layout">
+        <aside className="shop-filter-sidebar">{filters}</aside>
+        <section className="shop-category-results" aria-label={`${pageTitle} products`}>
+          {productGrid}
+          {filtered.length > visibleCount && (
+            <button className="shop-button shop-button--outline shop-load-more" type="button" onClick={() => setVisibleCount((count) => count + 12)}>Load more products</button>
           )}
-
-          {baseProducts.length === 0 ? (
-            <div className="shop-category-empty-wrap">
-              <div className="shop-coming-soon">
-                <div className="shop-coming-soon__icon">📦</div>
-                <h2>Products Coming Soon</h2>
-                <p>
-                  We are currently sourcing and testing authentic stock for{" "}
-                  <strong>{pageTitle}</strong> according to our strict maker quality benchmarks.
-                </p>
-                <div className="shop-coming-soon__actions">
-                  <a href="/landing-page-two" className="shop-button shop-button--primary">Explore In-Stock Items</a>
-                  {activeSubcategory && (
-                    <button type="button" className="shop-button shop-button--outline" onClick={() => setActiveSubSlug(null)}>
-                      View All {category.name}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="shop-category-toolbar">
-                <div>
-                  <strong>{filtered.length}</strong> {filtered.length === 1 ? "product" : "products"} available{" "}
-                  <span>·</span> Genuine components with fast delivery
-                </div>
-                <div className="shop-category-controls">
-                  <button className="shop-filter-toggle" type="button" aria-expanded={filterOpen} aria-controls="shop-filter-drawer" onClick={() => setFilterOpen(true)}>☷ Filters</button>
-                  <label>
-                    Sort by{" "}
-                    <select value={sort} onChange={(e) => setSort(e.target.value)}>
-                      <option value="popular">Popularity</option>
-                      <option value="low">Price: Low to High</option>
-                      <option value="high">Price: High to Low</option>
-                      <option value="new">Newest Arrivals</option>
-                      <option value="rating">Customer Rating</option>
-                    </select>
-                  </label>
-                </div>
-              </div>
-
-              <div className="shop-category-layout">
-                <aside className="shop-filter-sidebar">{filters}</aside>
-                <section className="shop-category-results">
-                  {filtered.length > 0 && filtered.length < 3 && (
-                    <div className="robu-dept-balance__info">
-                      <span className="shop-eyebrow">DEPARTMENT GUIDE</span>
-                      <h2>About {pageTitle}</h2>
-                      <p>{category.description}</p>
-                      <div className="robu-dept-assurances">
-                        <span>✓ Genuine Tested Hardware</span>
-                        <span>✓ Fast PAN-India Dispatch</span>
-                        <span>✓ Maker Technical Support</span>
-                      </div>
-                    </div>
-                  )}
-                  <div className="shop-product-grid">
-                    {filtered.slice(0, visibleCount).map((product) => (
-                      <ProductCard key={product.id} product={product} categoryListing />
-                    ))}
-                    {!filtered.length && (
-                      <div className="shop-no-results">
-                        <h2>No products match those filters</h2>
-                        <p>Try clearing your price range or rating selection.</p>
-                        <button className="shop-button shop-button--outline" type="button" onClick={resetFilters}>Clear filters</button>
-                      </div>
-                    )}
-                  </div>
-                  {filtered.length > visibleCount && (
-                    <button className="shop-button shop-button--outline shop-load-more" type="button" onClick={() => setVisibleCount((c) => c + 12)}>Load more products</button>
-                  )}
-
-                  {filtered.length > 0 && filtered.length < 3 && activeSubcategory && (() => {
-                        const shownIds = new Set(filtered.map((p) => p.id));
-                        const siblingProducts = (category.productIds || [])
-                          .filter((id) => !shownIds.has(id))
-                          .map((id) => allProducts.find((item) => item.id === id))
-                          .filter(Boolean);
-                        if (siblingProducts.length === 0) return null;
-                        return (
-                          <section className="robu-dept-siblings">
-                            <h3>More in {category.name}</h3>
-                            <div className="shop-product-grid">
-                              {siblingProducts.map((product) => (
-                                <ProductCard key={product.id} product={product} categoryListing />
-                              ))}
-                            </div>
-                          </section>
-                        );
-                  })()}
-                </section>
-              </div>
-            </>
-          )}
-        </>
-      )}
-
-      {/* Categories with NO subcategories AND no products → Coming Soon */}
-      {!category.subcategories?.length && category.productIds.length === 0 && (
-        <div className="shop-category-empty-wrap">
-          <div className="shop-coming-soon">
-            <div className="shop-coming-soon__icon">📦</div>
-            <h2>Products Coming Soon</h2>
-            <p>We are currently sourcing and testing authentic stock for <strong>{pageTitle}</strong> according to our strict maker quality benchmarks.</p>
-            <div className="shop-coming-soon__actions">
-              <a href="/landing-page-two" className="shop-button shop-button--primary">Explore In-Stock Items</a>
-              <a href="/category/development-boards" className="shop-button shop-button--outline">Browse Development Boards</a>
-            </div>
-          </div>
-        </div>
-      )}
+        </section>
+      </div>
 
       {filterOpen && (
         <div className="shop-drawer-backdrop" onClick={() => setFilterOpen(false)}>
@@ -981,5 +842,5 @@ function ProductPage({ slug }) {
 export default function ShopPage({ type, slug }) {
   if (type === "product") return <PageFrame><ProductPage key={slug} slug={slug} /></PageFrame>;
   const isCategoryPage = type !== "cart" && type !== "wishlist";
-  return <PageFrame categoryPage={isCategoryPage}>{type === "cart" ? <CartPage /> : type === "wishlist" ? <WishlistPage /> : <CategoryPage slug={slug} />}</PageFrame>;
+  return <PageFrame categoryPage={isCategoryPage}>{type === "cart" ? <CartPage /> : type === "wishlist" ? <WishlistPage /> : <CategoryPage key={slug} slug={slug} />}</PageFrame>;
 }
