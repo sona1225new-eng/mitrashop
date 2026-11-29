@@ -1,7 +1,9 @@
 import "../styles.css";
 import "../landing-page-two.css";
 import "../shop-pages.css";
+import "../account-pages.css";
 import { ShopStoreProvider } from "../src/ShopStore.jsx";
+import { AuthProvider } from "../src/AuthStore.jsx";
 
 export const metadata = {
   title: "Mitra Shop — Ideas into reality",
@@ -20,7 +22,7 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
       </head>
-      <body id="top"><ShopStoreProvider>{children}</ShopStoreProvider></body>
+      <body id="top"><ShopStoreProvider><AuthProvider>{children}</AuthProvider></ShopStoreProvider></body>
     </html>
   );
 }

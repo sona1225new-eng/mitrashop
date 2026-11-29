@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
+import { useAuth } from "./AuthStore.jsx";
 
 const imageUrl = (id, width = 400) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=82`;
@@ -35,6 +36,7 @@ const DEFAULT_ADDRESSES = [
 
 export default function CheckoutPage() {
   const { cart, clearCart } = useShopStore();
+  const { user, refreshOrdersFromStorage } = useAuth();
 
   // Form State
   const [savedAddresses, setSavedAddresses] = useState([]);
@@ -214,6 +216,7 @@ export default function CheckoutPage() {
     const orderId = `MITRA-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const newAddressObj = {
       id: `addr-${Date.now()}`,
+      userId: user?.id || null,
       fullName: fullName.trim(),
       email: email.trim(),
       mobile: mobile.trim(),
@@ -236,6 +239,9 @@ export default function CheckoutPage() {
 
     const orderRecord = {
       orderId,
+      userId: user?.id || null,
+      status: paymentMethod === "cod" ? "Confirmed" : "Processing",
+      trackingStep: 1,
       createdAt: new Date().toISOString(),
       customer: {
         fullName: fullName.trim(),
@@ -275,6 +281,7 @@ export default function CheckoutPage() {
     try {
       const storedOrders = JSON.parse(window.localStorage.getItem("mitra-shop-orders") || "[]");
       window.localStorage.setItem("mitra-shop-orders", JSON.stringify([orderRecord, ...storedOrders]));
+      refreshOrdersFromStorage();
     } catch (err) {
       console.error("Could not save order", err);
     }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { products } from "./App.jsx";
 import { useShopStore } from "./ShopStore.jsx";
+import { useAuth } from "./AuthStore.jsx";
 import { pdfCategories } from "./categoriesData.js";
 
 const imageUrl = (id, width = 700) =>
@@ -206,6 +207,7 @@ function Brand() {
 }
 
 export function Header() {
+  const { user, isAuthenticated } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState(pdfCategories[0].slug);
@@ -266,7 +268,7 @@ export function Header() {
             <button type="button" className="l2-header-action l2-more__toggle" aria-label="More options" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>More <HeaderIcon name="chevron" /></button>
             {moreOpen && <div className="l2-more__menu"><a href="#categories" onClick={() => setMoreOpen(false)}>All categories</a><a href="/checkout" onClick={() => setMoreOpen(false)}>Checkout</a><a href="#products" onClick={() => setMoreOpen(false)}>Featured products</a><a href="#support" onClick={() => setMoreOpen(false)}>Customer support</a></div>}
           </div>
-          <a className="l2-login" href="#account" aria-label="Login / Sign In"><HeaderIcon name="user" /><span>Login / Sign In</span></a>
+          <a className="l2-login" href={isAuthenticated ? "/account" : "/login"} aria-label={isAuthenticated ? "My Account" : "Login / Sign In"}><HeaderIcon name="user" /><span>{isAuthenticated ? user.fullName.split(" ")[0] : "Login / Sign In"}</span></a>
         </div>
       </div>
 

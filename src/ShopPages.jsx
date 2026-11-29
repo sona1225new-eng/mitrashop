@@ -341,9 +341,12 @@ function CategoryPage({ slug }) {
      - Main category page (no activeSubcategory): show Robu.in-style subcategory image grid
      - Subcategory drilled in (activeSubcategory set): show product listing with filters */
   const showSubcategoryGrid = !activeSubcategory && category.subcategories && category.subcategories.length > 0;
+  const subcategoryGridClass = category.subcategories?.length < 6
+    ? ` robu-subcat-grid--${category.subcategories.length}`
+    : "";
 
   return (
-    <div className="shop-container" style={{ paddingTop: 28, paddingBottom: 60 }}>
+    <div className="shop-container shop-category-page">
       <Breadcrumbs items={breadcrumbItems} />
 
       {/* ---- Category Heading (Robu.in style) ---- */}
@@ -351,21 +354,28 @@ function CategoryPage({ slug }) {
 
       {/* ---- Category Description Paragraphs ---- */}
       <div className="robu-cat-description">
-        <p>{pageDescription}</p>
-        {!activeSubcategory && category.subcategories && category.subcategories.length > 0 && (
+        <p>{category.description}</p>
+        {activeSubcategory ? (
           <p>
-            Browse our carefully organised subcategories below to find exactly what you need.
+            Currently viewing <strong>{activeSubcategory.name}</strong> in {category.name}.
             Every listing is verified for quality and backed by <strong>Mitra Shop&apos;s maker-friendly support</strong>.
-            {category.productIds && category.productIds.length > 0 && (
-              <> We currently stock <strong>{category.productIds.length} product{category.productIds.length !== 1 ? "s" : ""}</strong> across this department.</>
-            )}
           </p>
+        ) : (
+          category.subcategories && category.subcategories.length > 0 && (
+            <p>
+              Browse our carefully organised subcategories below to find exactly what you need.
+              Every listing is verified for quality and backed by <strong>Mitra Shop&apos;s maker-friendly support</strong>.
+              {category.productIds && category.productIds.length > 0 && (
+                <> We currently stock <strong>{category.productIds.length} product{category.productIds.length !== 1 ? "s" : ""}</strong> across this department.</>
+              )}
+            </p>
+          )
         )}
       </div>
 
       {/* ======== VIEW A: Subcategory Image Grid (Robu.in layout) ======== */}
       {showSubcategoryGrid && (
-        <div className="robu-subcat-grid">
+        <div className={`robu-subcat-grid${subcategoryGridClass}`}>
           {category.subcategories.map((sub) => {
             const count = sub.productIds ? sub.productIds.length : 0;
             return (
@@ -389,15 +399,32 @@ function CategoryPage({ slug }) {
       {/* ======== VIEW B: Product Listing (subcategory drilled-in or no subcategories) ======== */}
       {!showSubcategoryGrid && (
         <>
-          {/* Back link to parent category */}
-          {activeSubcategory && (
-            <button
-              type="button"
-              className="robu-back-link"
-              onClick={() => setActiveSubSlug(null)}
-            >
-              ← Back to all {category.name}
-            </button>
+          {/* Subcategory Navigation Pills */}
+          {category.subcategories && category.subcategories.length > 0 && (
+            <nav className="robu-subcat-pills" aria-label={`${category.name} subcategories`}>
+              <button
+                type="button"
+                className={`robu-subcat-pill${!activeSubcategory ? " is-active" : ""}`}
+                onClick={() => setActiveSubSlug(null)}
+              >
+                ← All {category.name}
+              </button>
+              {category.subcategories.map((sub) => {
+                const count = sub.productIds ? sub.productIds.length : 0;
+                const isActive = activeSubcategory?.slug === sub.slug;
+                return (
+                  <button
+                    key={sub.slug}
+                    type="button"
+                    className={`robu-subcat-pill${isActive ? " is-active" : ""}`}
+                    onClick={() => setActiveSubSlug(sub.slug)}
+                  >
+                    <span>{sub.name}</span>
+                    {count > 0 && <b>{count}</b>}
+                  </button>
+                );
+              })}
+            </nav>
           )}
 
           {baseProducts.length === 0 ? (
@@ -443,7 +470,7 @@ function CategoryPage({ slug }) {
 
               <div className="shop-category-layout">
                 <aside className="shop-filter-sidebar">{filters}</aside>
-                <section className="shop-category-results">
+                <section className={`shop-category-results${filtered.length === 1 ? " shop-category-results--single" : filtered.length === 2 ? " shop-category-results--few" : filtered.length === 3 ? " shop-category-results--three" : ""}`}>
                   <div className="shop-product-grid">
                     {filtered.slice(0, visibleCount).map((product) => (
                       <ProductCard key={product.id} product={product} />
@@ -458,6 +485,39 @@ function CategoryPage({ slug }) {
                   </div>
                   {filtered.length > visibleCount && (
                     <button className="shop-button shop-button--outline shop-load-more" type="button" onClick={() => setVisibleCount((c) => c + 12)}>Load more products</button>
+                  )}
+
+                  {filtered.length > 0 && filtered.length < 3 && (
+                    <div className="robu-dept-balance">
+                      <div className="robu-dept-balance__info">
+                        <span className="shop-eyebrow">DEPARTMENT GUIDE</span>
+                        <h2>About {pageTitle}</h2>
+                        <p>{category.description}</p>
+                        <div className="robu-dept-assurances">
+                          <span>✓ Genuine Tested Hardware</span>
+                          <span>✓ Fast PAN-India Dispatch</span>
+                          <span>✓ Maker Technical Support</span>
+                        </div>
+                      </div>
+                      {activeSubcategory && (() => {
+                        const shownIds = new Set(filtered.map((p) => p.id));
+                        const siblingProducts = (category.productIds || [])
+                          .filter((id) => !shownIds.has(id))
+                          .map((id) => allProducts.find((item) => item.id === id))
+                          .filter(Boolean);
+                        if (siblingProducts.length === 0) return null;
+                        return (
+                          <div className="robu-dept-siblings">
+                            <h3>More in {category.name}</h3>
+                            <div className="shop-product-grid">
+                              {siblingProducts.map((product) => (
+                                <ProductCard key={product.id} product={product} />
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
                   )}
                 </section>
               </div>
@@ -501,6 +561,19 @@ function ProductPage({ slug }) {
   const [activeImage, setActiveImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [recent, setRecent] = useState([]);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("description");
+  const gallery = product
+    ? [...new Set([product.image, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean))]
+    : [];
+  const inventory = Number.isFinite(product?.stock) ? product.stock : product?.inventory;
+  const unavailable = product && (
+    product.available === false
+    || product.inStock === false
+    || inventory === 0
+    || product.availability === "out_of_stock"
+  );
+
   useEffect(() => {
     if (!product) return;
     try {
@@ -512,24 +585,115 @@ function ProductPage({ slug }) {
       console.error("Could not update recently viewed products.", error);
     }
   }, [product]);
+
+  useEffect(() => {
+    if (!zoomOpen || gallery.length < 2) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setZoomOpen(false);
+      if (event.key === "ArrowRight") setActiveImage((index) => (index + 1) % gallery.length);
+      if (event.key === "ArrowLeft") setActiveImage((index) => (index - 1 + gallery.length) % gallery.length);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [zoomOpen, gallery.length]);
+
   if (!product) return <PageFrame><div className="shop-container shop-product-not-found"><Breadcrumbs items={[{ label: "Product" }]} /><EmptyState icon="⌕" title="That product isn’t here" text="Explore the shop to find something for your next project." action="Explore products" href="/landing-page-two" /></div></PageFrame>;
   const saved = wishlist.some((item) => item.id === product.id);
   const discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : null;
-  const gallery = [product.image, ...allProducts.filter((item) => item.category === product.category && item.id !== product.id).slice(0, 3).map((item) => item.image)];
+  const related = allProducts.filter((item) => item.id !== product.id && item.category === product.category).slice(0, 4);
+  const frequentlyBought = Array.isArray(product.frequentlyBoughtTogether)
+    ? product.frequentlyBoughtTogether.map((id) => allProducts.find((item) => item.id === id)).filter(Boolean)
+    : [];
+  const specifications = product.specifications && typeof product.specifications === "object"
+    ? Object.entries(product.specifications)
+    : [];
+  const productFeatures = Array.isArray(product.features) ? product.features : [];
+  const boxContents = Array.isArray(product.inTheBox) ? product.inTheBox : [];
+  const manualUrl = product.manualUrl || product.datasheetUrl;
+  const stockLabel = unavailable
+    ? "Currently unavailable"
+    : inventory > 0
+      ? `${inventory} in stock`
+      : product.inStock === true
+        ? "In stock"
+        : "Availability not listed";
+  const tabs = [
+    ["description", "Description"],
+    ["specifications", "Specifications"],
+    ["features", "Features"],
+    ["box", "In the box"],
+    ["downloads", "Downloads"],
+    ["shipping", "Shipping & returns"],
+    ["reviews", "Reviews"],
+  ];
   const add = () => addToCart(product, quantity);
   const prodCategory = getCategoryForProduct(product);
   return <div className="shop-container shop-product-page"><Breadcrumbs items={[{ label: prodCategory.name, href: `/category/${prodCategory.slug}` }, { label: product.name }]} />
-    <div className="shop-product-detail"><div className="shop-gallery"><div className="shop-gallery__main"><img src={imageUrl(gallery[activeImage], 1100)} alt={product.name} /><span className="shop-zoom-hint">Hover to zoom</span>{discount && <span className="shop-discount">{discount}% OFF</span>}</div><div className="shop-gallery__thumbs">{gallery.map((image, index) => <button key={`${image}-${index}`} className={activeImage === index ? "is-active" : ""} onClick={() => setActiveImage(index)} aria-label={`View product image ${index + 1}`}><img src={imageUrl(image, 180)} alt="" /></button>)}</div></div>
-      <section className="shop-product-info"><span className="shop-product-category">{brandFor(product)} · {product.category}</span><h1>{product.name}</h1><div className="shop-detail-rating"><span>★★★★★</span><strong>{product.rating}</strong><a href="#reviews">{product.reviews} customer reviews</a></div><div className="shop-detail-price"><strong>{money(product.price)}</strong>{product.oldPrice && <><del>{money(product.oldPrice)}</del><span>{discount}% off</span></>}</div><p className="shop-tax-note">Inclusive of all taxes</p><div className="shop-stock shop-detail-stock"><span /> In stock <small>· Ready to ship</small></div><p className="shop-short-description">{product.name} is a reliable, maker-friendly essential selected to help you build confidently. Carefully chosen for quality, easy integration, and dependable everyday use.</p><div className="shop-delivery-promise"><span>↗</span><div><strong>Fast delivery across India</strong><small>Free shipping on orders above ₹1,999</small></div></div><div className="shop-buy-row"><div className="shop-quantity shop-quantity--large"><button aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantity((number) => Math.max(1, number - 1))}>−</button><span>{quantity}</span><button aria-label="Increase quantity" onClick={() => setQuantity((number) => number + 1)}>+</button></div><button className="shop-button shop-button--primary" onClick={add}>Add to Cart</button><button className="shop-button shop-button--buy" onClick={() => { add(); window.setTimeout(() => router.push("/cart"), 50); }}>Buy Now</button><button className={`shop-detail-heart${saved ? " is-saved" : ""}`} aria-label={`${saved ? "Remove from" : "Add to"} wishlist`} onClick={() => toggleWishlist(product)}>{saved ? "♥" : "♡"}</button></div><div className="shop-product-assurances"><span>✓ Genuine products</span><span>↻ Easy 7-day returns</span><span>♧ Maker support</span></div></section>
+    <div className="shop-product-detail">
+      <div className="shop-gallery">
+        <div className="shop-gallery__main">
+          {gallery.length > 0
+            ? <img src={imageUrl(gallery[activeImage], 1100)} alt={product.name} />
+            : <div className="shop-gallery__unavailable">Product image unavailable</div>}
+          {discount && <span className="shop-discount">{discount}% OFF</span>}
+          {gallery.length > 0 && <button className="shop-zoom-hint" type="button" onClick={() => setZoomOpen(true)} aria-label={`Zoom in on ${product.name}`}>⌕ <span>View image</span></button>}
+          {gallery.length > 1 && <>
+            <button className="shop-gallery-nav shop-gallery-nav--previous" type="button" aria-label="Previous product image" onClick={() => setActiveImage((index) => (index - 1 + gallery.length) % gallery.length)}>‹</button>
+            <button className="shop-gallery-nav shop-gallery-nav--next" type="button" aria-label="Next product image" onClick={() => setActiveImage((index) => (index + 1) % gallery.length)}>›</button>
+          </>}
+        </div>
+        {gallery.length > 1
+          ? <div className="shop-gallery__thumbs">{gallery.map((image, index) => <button key={`${image}-${index}`} className={activeImage === index ? "is-active" : ""} type="button" onClick={() => setActiveImage(index)} aria-label={`View product image ${index + 1}`} aria-pressed={activeImage === index}><img src={imageUrl(image, 180)} alt="" /></button>)}</div>
+          : <p className="shop-gallery-caption">{gallery.length ? "One product image available" : "No product image is available for this item."}</p>}
+      </div>
+      <section className="shop-product-info">
+        <span className="shop-product-category">{product.brand || product.category}</span>
+        <h1>{product.name}</h1>
+        <div className="shop-detail-rating"><span aria-label={`${product.rating} out of 5 stars`}>{"★".repeat(Math.max(0, Math.min(5, Math.round(Number(product.rating) || 0))))}{"☆".repeat(5 - Math.max(0, Math.min(5, Math.round(Number(product.rating) || 0))))}</span><strong>{product.rating}</strong><a href="#product-reviews" onClick={() => setActiveTab("reviews")}>{product.reviews} customer reviews</a></div>
+        <div className="shop-detail-price"><strong>{money(product.price)}</strong>{product.oldPrice && <><del>{money(product.oldPrice)}</del><span>{discount}% off</span></>}</div>
+        <p className="shop-tax-note">Price shown in Indian Rupees</p>
+        <div className={`shop-stock shop-detail-stock${unavailable ? " is-unavailable" : ""}`}><span /> {stockLabel}</div>
+        <p className="shop-short-description">{product.description || "A detailed product description has not been provided yet."}</p>
+        <div className="shop-delivery-promise"><span aria-hidden="true">↗</span><div><strong>Delivery options at checkout</strong><small>Free delivery on orders over ₹1,999</small></div></div>
+        {Array.isArray(product.variants) && product.variants.length > 0 && <div className="shop-product-variants"><strong>Available options</strong><div>{product.variants.map((variant) => <span key={typeof variant === "string" ? variant : variant.name}>{typeof variant === "string" ? variant : variant.name}</span>)}</div></div>}
+        <div className="shop-buy-row">
+          <div className="shop-quantity shop-quantity--large"><button type="button" aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantity((number) => Math.max(1, number - 1))}>−</button><span>{quantity}</span><button type="button" aria-label="Increase quantity" onClick={() => setQuantity((number) => number + 1)}>+</button></div>
+          <button className="shop-button shop-button--primary" type="button" disabled={unavailable} onClick={add}>Add to Cart</button>
+          <button className="shop-button shop-button--buy" type="button" disabled={unavailable} onClick={() => { add(); window.setTimeout(() => router.push("/cart"), 50); }}>Buy Now</button>
+          <button className={`shop-detail-heart${saved ? " is-saved" : ""}`} type="button" aria-label={`${saved ? "Remove from" : "Add to"} wishlist`} aria-pressed={saved} onClick={() => toggleWishlist(product)}>{saved ? "♥" : "♡"}</button>
+        </div>
+        {unavailable && <p className="shop-unavailable-note">This item cannot be added to your cart right now.</p>}
+        <div className="shop-product-assurances"><span>Product information shown as provided</span><span>Shipping options at checkout</span></div>
+      </section>
     </div>
-    <section className="shop-detail-section"><div className="shop-detail-section__heading"><p className="shop-eyebrow">THE DETAILS</p><h2>Made for your next build</h2></div><div className="shop-detail-columns"><article><h3>Product description</h3><p>{product.name} brings dependable performance and thoughtful design to your workbench. Whether you’re learning the fundamentals or refining a prototype, it’s a practical addition to a maker’s toolkit.</p><h3>Key highlights</h3><ul><li>Curated for quality and reliable everyday use</li><li>Suitable for learning, prototyping, and personal projects</li><li>Backed by friendly Mitra Shop maker support</li></ul></article><div className="shop-specifications"><h3>Specifications</h3>{[["Brand", brandFor(product)], ["Category", product.category], ["Customer rating", `${product.rating} / 5`], ["Availability", "In stock"], ["Model", product.id.toUpperCase()]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></div></section>
-    <section className="shop-detail-section shop-review-section" id="reviews"><p className="shop-eyebrow">MAKER COMMUNITY</p><h2>Customer reviews <span>({product.reviews})</span></h2><div className="shop-review-overview"><strong>{product.rating}</strong><div><span>★★★★★</span><small>Based on {product.reviews} ratings</small></div></div><div className="shop-review-cards"><article><span>★★★★★</span><h3>Great addition to my workbench</h3><p>Well presented and a great fit for my latest project. The product information made it easy to choose.</p><small>Verified Mitra Shop customer</small></article><article><span>★★★★★</span><h3>Exactly what I needed</h3><p>Good quality and arrived carefully packed. I’d happily recommend it to other makers.</p><small>Verified Mitra Shop customer</small></article></div></section>
+    <section className="shop-detail-section" id="product-reviews" aria-labelledby="product-details-title">
+      <div className="shop-detail-section__heading"><p className="shop-eyebrow">PRODUCT INFORMATION</p><h2 id="product-details-title">Details & support</h2></div>
+      <div className="shop-detail-tabs" role="tablist" aria-label="Product information">
+        {tabs.map(([id, label]) => <button key={id} id={`product-tab-${id}`} className={activeTab === id ? "is-active" : ""} type="button" role="tab" aria-selected={activeTab === id} aria-controls="product-tab-panel" onClick={() => setActiveTab(id)}>{label}</button>)}
+      </div>
+      <div className="shop-detail-tab-panel" id="product-tab-panel" role="tabpanel" aria-labelledby={`product-tab-${activeTab}`}>
+        {activeTab === "description" && <div className="shop-tab-copy"><h3>Product description</h3><p>{product.description || "A detailed product description has not been provided for this item."}</p><div className="shop-specifications">{[["Product ID", product.id], ...(product.sku ? [["SKU", product.sku]] : []), ...(product.brand ? [["Brand", product.brand]] : []), ["Category", product.category]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></div>}
+        {activeTab === "specifications" && (specifications.length > 0 ? <div className="shop-specifications">{specifications.map(([label, value]) => <div key={label}><span>{label}</span><strong>{Array.isArray(value) ? value.join(", ") : String(value)}</strong></div>)}</div> : <p className="shop-data-unavailable">Technical specifications have not been provided for this product.</p>)}
+        {activeTab === "features" && (productFeatures.length > 0 ? <ul className="shop-product-list">{productFeatures.map((feature) => <li key={feature}>{feature}</li>)}</ul> : <p className="shop-data-unavailable">Product features have not been listed.</p>)}
+        {activeTab === "box" && (boxContents.length > 0 ? <ul className="shop-product-list">{boxContents.map((item) => <li key={item}>{item}</li>)}</ul> : <p className="shop-data-unavailable">What's included in the box has not been specified.</p>)}
+        {activeTab === "downloads" && (manualUrl ? <a className="shop-download-link" href={manualUrl} target="_blank" rel="noreferrer">Download datasheet or user manual ↗</a> : <p className="shop-data-unavailable">No datasheet or user manual is available for this product.</p>)}
+        {activeTab === "shipping" && <div className="shop-tab-copy"><h3>Shipping & returns</h3><p>Delivery options and charges are confirmed at checkout. Free delivery is available on orders over ₹1,999.</p><p>Product-specific return information has not been provided. Please contact Mitra Shop support for assistance.</p></div>}
+        {activeTab === "reviews" && <div className="shop-review-overview"><strong>{product.rating}</strong><div><span aria-label={`${product.rating} out of 5 stars`}>{"★".repeat(Math.max(0, Math.min(5, Math.round(Number(product.rating) || 0))))}{"☆".repeat(5 - Math.max(0, Math.min(5, Math.round(Number(product.rating) || 0))))}</span><small>Based on {product.reviews} customer reviews</small></div></div>}
+      </div>
+    </section>
+    {frequentlyBought.length > 0 && <section className="shop-related"><p className="shop-eyebrow">OFTEN PAIRED TOGETHER</p><h2>Frequently bought together</h2><div className="l2-product-grid shop-related__grid">{frequentlyBought.map((item) => <LandingProductCard key={item.id} product={item} />)}</div></section>}
     {recent.length > 0 && <section className="shop-related"><p className="shop-eyebrow">PICK UP WHERE YOU LEFT OFF</p><h2>Recently viewed</h2><div className="l2-product-grid shop-related__grid">{recent.slice(0, 4).map((item) => <LandingProductCard key={item.id} product={item} />)}</div></section>}
-    <section className="shop-related"><p className="shop-eyebrow">MORE TO EXPLORE</p><h2>You may also like</h2><div className="l2-product-grid shop-related__grid">{allProducts.filter((item) => item.id !== product.id && item.category === product.category).slice(0, 4).map((item) => <LandingProductCard key={item.id} product={item} />)}</div></section>
+    {related.length > 0 && <section className="shop-related"><p className="shop-eyebrow">MORE TO EXPLORE</p><h2>Related products</h2><div className="l2-product-grid shop-related__grid">{related.map((item) => <LandingProductCard key={item.id} product={item} />)}</div></section>}
+    {zoomOpen && gallery.length > 0 && <div className="shop-image-lightbox" role="dialog" aria-modal="true" aria-label={`${product.name} image viewer`} onClick={() => setZoomOpen(false)}>
+      <button className="shop-image-lightbox__close" type="button" aria-label="Close image viewer" onClick={() => setZoomOpen(false)}>×</button>
+      {gallery.length > 1 && <button className="shop-gallery-nav shop-gallery-nav--previous" type="button" aria-label="Previous product image" onClick={(event) => { event.stopPropagation(); setActiveImage((index) => (index - 1 + gallery.length) % gallery.length); }}>‹</button>}
+      <img src={imageUrl(gallery[activeImage], 1600)} alt={product.name} onClick={(event) => event.stopPropagation()} />
+      {gallery.length > 1 && <button className="shop-gallery-nav shop-gallery-nav--next" type="button" aria-label="Next product image" onClick={(event) => { event.stopPropagation(); setActiveImage((index) => (index + 1) % gallery.length); }}>›</button>}
+    </div>}
   </div>;
 }
 
 export default function ShopPage({ type, slug }) {
-  if (type === "product") return <PageFrame><ProductPage slug={slug} /></PageFrame>;
+  if (type === "product") return <PageFrame><ProductPage key={slug} slug={slug} /></PageFrame>;
   return <PageFrame>{type === "cart" ? <CartPage /> : type === "wishlist" ? <WishlistPage /> : <CategoryPage slug={slug} />}</PageFrame>;
 }
