@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import Image from "next/image";
 import { Footer, Header } from "./LandingPageTwo.jsx";
 import { products } from "./App.jsx";
@@ -89,11 +90,11 @@ function ProductCard({ product, categoryListing = false }) {
   return (
     <article className="shop-product-card">
       <div className="shop-product-card__media">
-        <a href={`/product/${product.id}`} className="shop-product-card__img-link">
+        <Link href={`/product/${product.id}`} className="shop-product-card__img-link">
           {imageUnavailable
             ? <span className="shop-product-card__placeholder" role="img" aria-label={`${product.name} image unavailable`}>Image unavailable</span>
             : <img src={imageUrl(product.image, 560)} alt={product.name} loading="lazy" onError={() => setImageUnavailable(true)} />}
-        </a>
+        </Link>
         {discount && <span className="shop-discount">−{discount}%</span>}
         <span className="shop-instock-badge">
           <i /> In Stock
@@ -110,7 +111,7 @@ function ProductCard({ product, categoryListing = false }) {
       </div>
       <div className="shop-product-card__body">
         <span className="shop-product-category">{product.category}</span>
-        <h3><a href={`/product/${product.id}`}>{product.name}</a></h3>
+        <h3><Link href={`/product/${product.id}`}>{product.name}</Link></h3>
         <div className={`shop-rating${categoryListing ? " shop-rating--category" : ""}`}>
           {categoryListing ? (
             <>
@@ -138,6 +139,7 @@ function ProductCard({ product, categoryListing = false }) {
         <button className="shop-card-atc-btn" type="button" onClick={() => addToCart(product)}>
           🛒 Add to Cart
         </button>
+        <Link className="shop-card-details-link" href={`/product/${product.id}`}>View Details</Link>
       </div>
     </article>
   );
@@ -616,8 +618,10 @@ function ProductPage({ slug }) {
   const [activeImage, setActiveImage] = useState(0);
   const [recent, setRecent] = useState([]);
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState("specifications");
+  const [activeTab, setActiveTab] = useState("description");
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
+  const [quantity, setQuantity] = useState(1);
+  const [compareSelected, setCompareSelected] = useState(false);
   const [pincode, setPincode] = useState("");
   const [pincodeMessage, setPincodeMessage] = useState("");
   const [shareMessage, setShareMessage] = useState("");
@@ -712,8 +716,12 @@ function ProductPage({ slug }) {
   const frequentlyBought = Array.isArray(product.frequentlyBoughtTogether)
     ? product.frequentlyBoughtTogether.map((id) => allProducts.find((item) => item.id === id)).filter(Boolean)
     : [];
+  const explicitlyRelated = Array.isArray(product.relatedProductIds)
+    ? product.relatedProductIds.map((id) => allProducts.find((item) => item.id === id)).filter(Boolean)
+    : [];
+  const recentlyViewedRelated = recent.filter((item) => item.category === product.category);
   const recommendations = Array.from(new Map(
-    [...frequentlyBought, ...related, ...recent, ...allProducts]
+    [...frequentlyBought, ...explicitlyRelated, ...related, ...recentlyViewedRelated]
       .filter((item) => item && item.id !== product.id)
       .map((item) => [item.id, item])
   ).values()).slice(0, 12);
@@ -726,6 +734,11 @@ function ProductPage({ slug }) {
   const manufacturerInfo = product.manufacturerInfo && typeof product.manufacturerInfo === "object"
     ? Object.entries(product.manufacturerInfo)
     : [];
+  const specificationRows = [...specifications, ...manufacturerInfo];
+  const features = Array.isArray(product.features)
+    ? product.features
+    : Array.isArray(product.highlights) ? product.highlights : [];
+  const attachments = Array.isArray(product.attachments) ? product.attachments : [];
   const breakdown = product.ratingBreakdown && typeof product.ratingBreakdown === "object"
     ? product.ratingBreakdown
     : null;
@@ -768,20 +781,67 @@ function ProductPage({ slug }) {
     }
   };
   const buyNow = () => {
-    addToCart(product);
+    addToCart(product, quantity);
     window.setTimeout(() => router.push("/cart"), 50);
   };
-  const tabContent = activeTab === "specifications"
-    ? specifications.length > 0
-      ? <div className="shop-product-specifications">{specifications.map(([label, value], index) => <div className="shop-product-specifications__row" key={label} data-alternate={index % 2 === 1}><span>{label}</span><strong>{Array.isArray(value) ? value.join(", ") : String(value)}</strong></div>)}</div>
-      : <p className="shop-product-empty-copy">Specifications are not available for this product.</p>
-    : activeTab === "description"
-      ? <p className="shop-product-description-copy">{product.description || "Description is not available for this product."}</p>
-      : <div className="shop-product-specifications">
-        <div className="shop-product-specifications__row"><span>Manufacturer</span><strong>{manufacturer}</strong></div>
-        {manufacturerInfo.map(([label, value], index) => <div className="shop-product-specifications__row" key={label} data-alternate={index % 2 === 1}><span>{label}</span><strong>{Array.isArray(value) ? value.join(", ") : String(value)}</strong></div>)}
-        {manufacturerInfo.length === 0 && <p className="shop-product-empty-copy">Additional manufacturer information is not available.</p>}
-      </div>;
+  const reviewTabContent = (
+    <>
+      <div className="shop-product-review-summary">
+        <div className="shop-product-review-score">
+          <strong>{rating ? rating.toFixed(1) : "—"}</strong>
+          <span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span>
+          <small>Based on {reviewCount} ratings</small>
+        </div>
+        <div className="shop-product-review-breakdown">
+          <h3>Rating breakdown</h3>
+          {!breakdown && <small>Rating distribution is not available.</small>}
+          {[5, 4, 3, 2, 1].map((star) => {
+            const count = breakdown ? Number(breakdown[star] ?? breakdown[`${star}star`]) || 0 : null;
+            const percent = count && ratingBreakdownTotal ? (count / ratingBreakdownTotal) * 100 : 0;
+            return <div className="shop-product-review-bar" key={star}><span>{star}★</span><div><i style={{ width: `${percent}%` }} /></div><strong>{count === null ? "—" : count}</strong></div>;
+          })}
+        </div>
+      </div>
+      <div className="shop-product-photo-strip">
+        {customerPhotos.length > 0
+          ? customerPhotos.map((photo, index) => <div key={`${photo}-${index}`}><Image src={imageUrl(photo, 240)} alt={`Customer photo ${index + 1}`} fill sizes="100px" unoptimized loading="lazy" /></div>)
+          : <p>No customer photos yet.</p>}
+      </div>
+      {customerReviews.length > 0
+        ? <div className="shop-product-reviews-list">{customerReviews.map((review, index) => <article key={review.id || index}><strong>{review.author || "Verified customer"}</strong><span aria-label={`${review.rating || 5} out of 5 stars`}>{"★".repeat(Math.max(0, Math.min(5, Math.round(Number(review.rating) || 5))))}</span><p>{review.text || review.comment}</p></article>)}</div>
+        : <div className="shop-product-empty-reviews"><span aria-hidden="true">▤</span><strong>No reviews yet</strong><p>Be the first verified customer to review this product.</p></div>}
+    </>
+  );
+  const tabContent = activeTab === "description"
+    ? <div className="shop-product-description-copy">
+      <p>{product.description || "A detailed description is not available for this product yet."}</p>
+      <h3>Key features</h3>
+      {features.length > 0
+        ? <ul>{features.map((feature, index) => <li key={`${feature}-${index}`}>{typeof feature === "string" ? feature : feature.name || feature.label}</li>)}</ul>
+        : <p className="shop-product-empty-copy">Product highlights will be added soon.</p>}
+    </div>
+    : activeTab === "specifications"
+      ? specificationRows.length > 0
+        ? <div className="shop-product-specifications">{specificationRows.map(([label, value], index) => <div className="shop-product-specifications__row" key={label} data-alternate={index % 2 === 1}><span>{label}</span><strong>{Array.isArray(value) ? value.join(", ") : String(value)}</strong></div>)}</div>
+        : <div className="shop-product-specifications">
+          {[["Brand", manufacturer], ["Category", product.category], ["SKU", product.sku || "Not listed"]].map(([label, value], index) => <div className="shop-product-specifications__row" key={label} data-alternate={index % 2 === 1}><span>{label}</span><strong>{value}</strong></div>)}
+          <p className="shop-product-empty-copy">Detailed specifications are not available yet.</p>
+        </div>
+      : activeTab === "warranty"
+        ? <div className="shop-product-warranty-copy"><strong>{product.warranty || "Warranty information"}</strong><p>{product.warrantyDetails || "Warranty coverage and terms will be confirmed with your order. Contact Mitra Shop support for assistance."}</p></div>
+        : activeTab === "reviews"
+          ? reviewTabContent
+          : activeTab === "qa"
+            ? Array.isArray(product.questions) && product.questions.length > 0
+              ? <div className="shop-product-qa-list">{product.questions.map((item, index) => <article key={item.id || index}><strong>Q: {item.question || item.q}</strong><p>{item.answer || item.a || "Answer pending."}</p></article>)}</div>
+              : <p className="shop-product-empty-copy">No questions have been asked about this product yet.</p>
+            : attachments.length > 0
+              ? <ul className="shop-product-attachments">{attachments.map((attachment, index) => {
+                const name = typeof attachment === "string" ? attachment : attachment.name || attachment.label || `Attachment ${index + 1}`;
+                const href = typeof attachment === "object" ? attachment.url || attachment.href : null;
+                return <li key={`${name}-${index}`}>{href ? <a href={href} target="_blank" rel="noreferrer">{name}</a> : name}</li>;
+              })}</ul>
+              : <p className="shop-product-empty-copy">No attachments are available for this product.</p>;
 
   return (
     <div className="shop-container shop-product-page">
@@ -802,7 +862,7 @@ function ProductPage({ slug }) {
               {gallery.length > 0 && !imageFailed
                 ? <>
                   {imageLoading && <div className="shop-product-image-skeleton" aria-hidden="true" />}
-                  <Image src={imageUrl(gallery[activeImage], 1100)} alt={product.name} fill sizes="(min-width: 1024px) 40vw, 100vw" unoptimized loading="lazy" onLoad={() => setImageLoading(false)} onError={() => { setImageLoading(false); setImageFailed(true); }} />
+                  <Image src={imageUrl(gallery[activeImage], 1100)} alt={product.name} fill sizes="(min-width: 1024px) 40vw, 100vw" unoptimized loading="eager" onLoad={() => setImageLoading(false)} onError={() => { setImageLoading(false); setImageFailed(true); }} />
                 </>
                 : <div className="shop-gallery__unavailable" role="img" aria-label={`${product.name} image unavailable`}>Product image unavailable</div>}
               <div className="shop-gallery-actions">
@@ -812,14 +872,11 @@ function ProductPage({ slug }) {
               </div>
               <span className="shop-gallery-counter">{activeImage + 1} / {Math.max(1, gallery.length)}</span>
               {gallery.length > 1 && <div className="shop-gallery-dots" aria-label="Select product image">{gallery.map((image, index) => <button key={`${image}-dot-${index}`} className={activeImage === index ? "is-active" : ""} type="button" aria-label={`Show image ${index + 1}`} aria-pressed={activeImage === index} onClick={() => setActiveImage(index)} />)}</div>}
+              {gallery.length > 1 && <button className="shop-gallery-nav shop-gallery-nav--previous" type="button" aria-label="Previous product image" onClick={() => setActiveImage((index) => (index - 1 + gallery.length) % gallery.length)}>‹</button>}
+              {gallery.length > 1 && <button className="shop-gallery-nav shop-gallery-nav--next" type="button" aria-label="Next product image" onClick={() => setActiveImage((index) => (index + 1) % gallery.length)}>›</button>}
               {gallery.length > 0 && <button className="shop-gallery-zoom" type="button" aria-label={`Zoom in on ${product.name}`} onClick={() => setZoomOpen(true)}>⌕</button>}
             </div>
           </div>
-          <div className="shop-product-gallery-actions">
-            <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(product)}>Add to Cart</button>
-            <button className="shop-product-buy-button" type="button" disabled={unavailable} onClick={buyNow}>Buy Now</button>
-          </div>
-          {unavailable && <p className="shop-unavailable-note">This item cannot be added to your cart right now.</p>}
         </aside>
 
         <div className="shop-product-content">
@@ -829,8 +886,7 @@ function ProductPage({ slug }) {
               <span className={`shop-product-stock${unavailable ? " is-unavailable" : !hasStockData ? " is-unknown" : ""}`}><i />{stockLabel}</span>
             </div>
             <h1>{product.name}</h1>
-            <p className="shop-product-short-description">{product.description || "A detailed product description has not been provided yet."}</p>
-            <div className="shop-product-rating"><span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)} {rating ? rating.toFixed(1) : "—"}</span><a href="#product-reviews">{reviewCount} ratings</a></div>
+            <div className="shop-product-rating"><span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span><strong>{rating ? rating.toFixed(1) : "—"}</strong><a href="#product-information-panel" onClick={() => setActiveTab("reviews")}>{reviewCount} reviews</a><small>SKU: {product.sku || "Not listed"}</small></div>
             <div className="shop-product-price-card">
               <div className="shop-product-price-card__main">
                 <strong>{money(product.price)}</strong>
@@ -841,98 +897,72 @@ function ProductPage({ slug }) {
             </div>
           </section>
 
-          <section className="shop-product-section">
-            <ProductSectionHeading eyebrow="OPTIONS" title="Select model / variant" />
-            <div className="shop-product-variants-row">
-              <div className="shop-product-variant-pills">
-                {variants.length > 0 ? variants.map((variant, index) => {
-                  const name = typeof variant === "string" ? variant : variant.name || `Option ${index + 1}`;
-                  const isUnavailable = typeof variant === "object" && variant !== null && (variant.available === false || variant.inStock === false || Number(variant.stock) === 0);
-                  return <button key={name} type="button" className={`${selectedVariantIndex === index ? "is-selected" : ""}${isUnavailable ? " is-unavailable" : ""}`} disabled={isUnavailable} aria-pressed={selectedVariantIndex === index} onClick={() => setSelectedVariantIndex(index)}>{name}{isUnavailable && <small>Out of Stock</small>}</button>;
-                }) : <p className="shop-product-empty-copy">Model options are not specified for this product.</p>}
-              </div>
-              <span className="shop-product-sku">SKU: {product.sku || "Not listed"}</span>
+          {variants.length > 0 && <div className="shop-product-variant-block">
+            <span className="shop-product-field-label">Model / variant</span>
+            <div className="shop-product-variant-pills">{variants.map((variant, index) => {
+              const name = typeof variant === "string" ? variant : variant.name || `Option ${index + 1}`;
+              const isUnavailable = typeof variant === "object" && variant !== null && (variant.available === false || variant.inStock === false || Number(variant.stock) === 0);
+              return <button key={name} type="button" className={`${selectedVariantIndex === index ? "is-selected" : ""}${isUnavailable ? " is-unavailable" : ""}`} disabled={isUnavailable} aria-pressed={selectedVariantIndex === index} onClick={() => setSelectedVariantIndex(index)}>{name}</button>;
+            })}</div>
+          </div>}
+
+          <div className="shop-product-meta">
+            <span><strong>Brand</strong>{manufacturer}</span>
+            <span><strong>Category</strong>{product.category}</span>
+          </div>
+          {specificationRows.length > 0 && <div className="shop-product-spec-preview">
+            {specificationRows.slice(0, 3).map(([label, value]) => <span key={label}><strong>{label}</strong>{Array.isArray(value) ? value.join(", ") : String(value)}</span>)}
+          </div>}
+          {unavailable && <p className="shop-unavailable-note">This item cannot be added to your cart right now.</p>}
+
+          <div className="shop-product-purchase-row">
+            <div className="shop-product-quantity" aria-label="Quantity selector">
+              <button type="button" aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantity((value) => Math.max(1, value - 1))}>−</button>
+              <span aria-live="polite">{quantity}</span>
+              <button type="button" aria-label="Increase quantity" onClick={() => setQuantity((value) => value + 1)}>+</button>
             </div>
+            <button className="shop-product-outline-action" type="button" aria-pressed={saved} onClick={() => toggleWishlist(product)}>{saved ? "♥ Saved" : "♡ Wishlist"}</button>
+            <button className={`shop-product-outline-action${compareSelected ? " is-selected" : ""}`} type="button" aria-pressed={compareSelected} onClick={() => setCompareSelected((selected) => !selected)}>{compareSelected ? "✓ Compared" : "⇄ Compare"}</button>
+          </div>
+          <div className="shop-product-cta-row">
+            <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(product, quantity)}>Add to Cart</button>
+            <button className="shop-product-buy-button" type="button" disabled={unavailable} onClick={buyNow}>Buy Now</button>
+          </div>
+
+          <section className="shop-product-delivery-card">
+            <form onSubmit={checkPincode}>
+              <label htmlFor="product-pincode">Check delivery to your pincode</label>
+              <div><input id="product-pincode" inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" value={pincode} onChange={(event) => { setPincode(event.target.value.replace(/\D/g, "")); setPincodeMessage(""); }} placeholder="Enter 6-digit pincode" /><button type="submit">Check</button></div>
+              <small role="status">{pincodeMessage || "Enter your pincode to check delivery options."}</small>
+            </form>
           </section>
 
-          <section className="shop-product-section">
-            <ProductSectionHeading eyebrow="DELIVERY" title="Delivery and shipping details" />
-            <div className="shop-product-delivery-card">
-              <form onSubmit={checkPincode}>
-                <label htmlFor="product-pincode">Enter pincode</label>
-                <div><input id="product-pincode" inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" value={pincode} onChange={(event) => { setPincode(event.target.value.replace(/\D/g, "")); setPincodeMessage(""); }} placeholder="6-digit pincode" /><button type="submit">Check</button></div>
-                <small>{pincodeMessage || "Estimated delivery details shown after pincode check."}</small>
-              </form>
-            </div>
-            <div className="shop-product-trust-grid shop-product-trust-grid--shipping">
-              <div><span aria-hidden="true">↗</span><strong>Fast shipping</strong><small>Across India</small></div>
-              <div><span aria-hidden="true">✓</span><strong>100% genuine</strong><small>Verified quality</small></div>
-              <div><span aria-hidden="true">↩</span><strong>Easy returns</strong><small>Policy covered</small></div>
-            </div>
-          </section>
-
-          <section className="shop-product-seller-card">
-            <span className="shop-product-seller-icon" aria-hidden="true">▣</span>
-            <div><span>Sold by</span><strong>Mitra Shop <b aria-label="Verified seller">✓</b></strong><small>Marketplace partner</small></div>
-            <a href="/landing-page-two#support">Seller profile</a>
-          </section>
-
-          <section className="shop-product-section shop-product-section--divided">
-            <ProductSectionHeading eyebrow="SHOP WITH CONFIDENCE" title="Shop with confidence" />
-            <div className="shop-product-warranty"><span aria-hidden="true">♢</span><div><strong>1 year warranty</strong><small>Covered by the manufacturer</small></div></div>
-            <div className="shop-product-trust-grid">
-              <div><span aria-hidden="true">↻</span><strong>7 days replacement</strong><small>Hassle-free replacement</small></div>
-              <div><span aria-hidden="true">↗</span><strong>Fast shipping</strong><small>Insured and trackable</small></div>
-              <div><span aria-hidden="true">♧</span><strong>Expert support</strong><small>Help from maker specialists</small></div>
-            </div>
-          </section>
-
-          <section className="shop-product-section shop-product-section--divided">
-            <ProductSectionHeading eyebrow="PRODUCT INFORMATION" title="Product details and specifications" />
-            <div className="shop-product-tabs" role="tablist" aria-label="Product information">
-              {[["specifications", "Specifications"], ["description", "Description"], ["manufacturer", "Manufacturer info"]].map(([id, label]) => <button key={id} id={`product-tab-${id}`} className={activeTab === id ? "is-active" : ""} type="button" role="tab" aria-selected={activeTab === id} aria-controls="product-information-panel" onClick={() => setActiveTab(id)}>{label}</button>)}
-            </div>
-            <div className="shop-product-information-panel" id="product-information-panel" role="tabpanel" aria-labelledby={`product-tab-${activeTab}`}>{tabContent}</div>
-          </section>
-
-          <section className="shop-product-section shop-product-section--divided" id="product-reviews">
-            <ProductSectionHeading eyebrow="VERIFIED FEEDBACK" title="Ratings and reviews" />
-            <div className="shop-product-review-summary">
-              <div className="shop-product-review-score">
-                <strong>{rating ? rating.toFixed(1) : "—"}</strong>
-                <span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span>
-                <small>Based on {reviewCount} ratings</small>
-              </div>
-              <div className="shop-product-review-breakdown">
-                <h3>Rating breakdown</h3>
-                {!breakdown && <small>Rating distribution is not available.</small>}
-                {[5, 4, 3, 2, 1].map((star) => {
-                  const count = breakdown ? Number(breakdown[star] ?? breakdown[`${star}star`]) || 0 : null;
-                  const percent = count && ratingBreakdownTotal ? (count / ratingBreakdownTotal) * 100 : 0;
-                  return <div className="shop-product-review-bar" key={star}><span>{star}★</span><div><i style={{ width: `${percent}%` }} /></div><strong>{count === null ? "—" : count}</strong></div>;
-                })}
-              </div>
-            </div>
-            <div className="shop-product-photo-strip">
-              {customerPhotos.length > 0
-                ? customerPhotos.map((photo, index) => <div key={`${photo}-${index}`}><Image src={imageUrl(photo, 240)} alt={`Customer photo ${index + 1}`} fill sizes="100px" unoptimized loading="lazy" /></div>)
-                : <p>No customer photos yet.</p>}
-            </div>
-            {customerReviews.length > 0
-              ? <div className="shop-product-reviews-list">{customerReviews.map((review, index) => <article key={review.id || index}><strong>{review.author || "Verified customer"}</strong><span aria-label={`${review.rating || 5} out of 5 stars`}>{"★".repeat(Math.max(0, Math.min(5, Math.round(Number(review.rating) || 5))))}</span><p>{review.text || review.comment}</p></article>)}</div>
-              : <div className="shop-product-empty-reviews"><span aria-hidden="true">▤</span><strong>No reviews yet</strong><p>Be the first verified customer to review this product.</p></div>}
-          </section>
+          <div className="shop-product-service-grid">
+            <div><span aria-hidden="true">↗</span><strong>Delivery</strong><small>Across India</small></div>
+            <div><span aria-hidden="true">♢</span><strong>{product.warranty || "Warranty"}</strong><small>{product.warrantyDetails ? "Coverage details" : "Check product terms"}</small></div>
+            <div><span aria-hidden="true">♧</span><strong>Expert support</strong><small>Here to help</small></div>
+            <div><span aria-hidden="true">▤</span><strong>Bulk orders</strong><small><a href="/landing-page-two#support">Enquire with us</a></small></div>
+          </div>
         </div>
       </div>
+
+      <section className="shop-product-information">
+        <div className="shop-product-tabs" role="tablist" aria-label="Product information">
+          {[["description", "Description"], ["specifications", "Specifications"], ["warranty", "Warranty"], ["reviews", "Reviews"], ["qa", "Q&A"], ["attachments", "Attachments"]].map(([id, label]) => <button key={id} id={`product-tab-${id}`} className={activeTab === id ? "is-active" : ""} type="button" role="tab" aria-selected={activeTab === id} aria-controls="product-information-panel" onClick={() => setActiveTab(id)}>{label}</button>)}
+        </div>
+        <div className="shop-product-information-panel" id="product-information-panel" role="tabpanel" aria-labelledby={`product-tab-${activeTab}`}>{tabContent}</div>
+      </section>
 
       <section className="shop-product-recommendations">
         <p>SIMILAR RECOMMENDATIONS</p>
         <h2>You might also like</h2>
-        <div className="shop-recommendation-grid">{recommendations.map((item) => <CompactProductCard key={item.id} product={item} />)}</div>
+        {recommendations.length > 0
+          ? <div className="shop-recommendation-grid">{recommendations.map((item) => <CompactProductCard key={item.id} product={item} />)}</div>
+          : <p className="shop-product-empty-copy">Related products are not available yet.</p>}
       </section>
 
       <div className="shop-product-mobile-actions">
-        <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(product)}>Add to Cart</button>
+        <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(product, quantity)}>Add to Cart</button>
         <button className="shop-product-buy-button" type="button" disabled={unavailable} onClick={buyNow}>Buy Now</button>
       </div>
 
