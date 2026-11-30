@@ -4,148 +4,155 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useAuth } from "./AuthStore.jsx";
-import { useShopStore } from "./ShopStore.jsx";
 
-const money = (amount) => `₹${Number(amount || 0).toLocaleString("en-IN")}`;
-const imageUrl = (image, width = 320) =>
-  `https://images.unsplash.com/${image}?auto=format&fit=crop&w=${width}&q=80`;
-
-function formatDate(iso) {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-  } catch {
-    return iso;
-  }
-}
-
-function getOrderStatus(order) {
-  if (order.status) return order.status;
-  if (order.payment?.method === "cod") return "Confirmed";
-  return "Processing";
-}
-
-function getTrackingStep(order) {
-  if (typeof order.trackingStep === "number") return order.trackingStep;
-  const st = getOrderStatus(order).toLowerCase();
-  if (st.includes("deliver")) return 5;
-  if (st.includes("out")) return 4;
-  if (st.includes("transit") || st.includes("ship")) return 3;
-  if (st.includes("pack")) return 2;
-  return 1;
-}
-
-const TRACKING_STEPS = [
-  "Order Placed",
-  "Packed",
-  "Shipped",
-  "Out for Delivery",
-  "Delivered",
+const TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "orders", label: "My Orders" },
+  { id: "addresses", label: "Addresses and Location" },
+  { id: "profile", label: "Profile" },
 ];
 
-const NAV_ITEMS = [
-  { id: "overview", label: "Overview", icon: "grid" },
-  { id: "profile", label: "My Profile", icon: "user" },
-  { id: "orders", label: "My Orders", icon: "package" },
-  { id: "addresses", label: "My Addresses", icon: "pin" },
-  { id: "wishlist", label: "My Wishlist", icon: "heart" },
-  { id: "cart", label: "My Cart", icon: "cart" },
-  { id: "payments", label: "Saved Payment Methods", icon: "card" },
-  { id: "notifications", label: "Notifications", icon: "bell" },
-  { id: "support", label: "Help & Support", icon: "help" },
-  { id: "security", label: "Change Password", icon: "lock" },
-];
-
-function NavIcon({ name }) {
-  const icons = {
-    grid: <path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z" />,
-    user: (
-      <>
-        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-        <circle cx="12" cy="7" r="4" />
-      </>
-    ),
-    package: (
-      <>
-        <path d="M16.5 9.4l-9-5.19" />
-        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-        <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-        <line x1="12" y1="22.08" x2="12" y2="12" />
-      </>
-    ),
-    pin: (
-      <>
-        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-        <circle cx="12" cy="10" r="3" />
-      </>
-    ),
-    heart: (
-      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-    ),
-    cart: (
-      <>
-        <circle cx="9" cy="21" r="1" />
-        <circle cx="20" cy="21" r="1" />
-        <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-      </>
-    ),
-    card: (
-      <>
-        <rect x="1" y="4" width="22" height="16" rx="2" ry="2" />
-        <line x1="1" y1="10" x2="23" y2="10" />
-      </>
-    ),
-    bell: (
-      <>
-        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-      </>
-    ),
-    help: (
-      <>
-        <circle cx="12" cy="12" r="10" />
-        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-        <line x1="12" y1="17" x2="12.01" y2="17" />
-      </>
-    ),
-    lock: (
-      <>
-        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-      </>
-    ),
-    logout: (
-      <>
-        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-        <polyline points="16 17 21 12 16 7" />
-        <line x1="21" y1="12" x2="9" y2="12" />
-      </>
-    ),
-  };
-
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {icons[name]}
-    </svg>
-  );
-}
-
+const ORDER_STEPS = ["Placed", "Packed", "Shipped", "Out for delivery", "Delivered"];
+const STATUS_OPTIONS = [...ORDER_STEPS, "Cancelled"];
 const EMPTY_ADDRESS = {
   label: "Home",
   fullName: "",
-  email: "",
   mobile: "",
   address: "",
   landmark: "",
   city: "",
-  state: "Delhi NCR",
+  state: "",
   pincode: "",
-  isDefault: false,
+  lat: "",
+  lng: "",
 };
+
+const money = (amount) => `₹${Number(amount || 0).toLocaleString("en-IN")}`;
+const imageUrl = (image) => {
+  if (!image) return "";
+  if (/^https?:\/\//i.test(image)) return image;
+  return `https://images.unsplash.com/${image}?auto=format&fit=crop&w=144&q=80`;
+};
+
+function formatDate(date) {
+  if (!date) return "—";
+  const parsed = new Date(date);
+  return Number.isNaN(parsed.getTime())
+    ? String(date)
+    : parsed.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function orderStatus(order) {
+  const status = String(order?.status || "").toLowerCase();
+  if (status.includes("cancel")) return "Cancelled";
+  if (status.includes("deliver") && status.includes("out")) return "Out for delivery";
+  if (status.includes("deliver")) return "Delivered";
+  if (status.includes("ship") || status.includes("transit")) return "Shipped";
+  if (status.includes("pack") || status.includes("process")) return "Packed";
+  return "Placed";
+}
+
+function orderTotal(order) {
+  return order?.pricing?.grandTotal ?? order?.total ?? 0;
+}
+
+function addressText(address) {
+  if (!address) return "No delivery address saved";
+  return [
+    address.address,
+    address.landmark,
+    [address.city, address.state, address.pincode].filter(Boolean).join(", "),
+  ].filter(Boolean).join(", ");
+}
+
+function hasCoordinates(address) {
+  const lat = Number(address?.lat);
+  const lng = Number(address?.lng);
+  return Number.isFinite(lat) && lat >= -90 && lat <= 90
+    && Number.isFinite(lng) && lng >= -180 && lng <= 180
+    && address?.lat !== "" && address?.lng !== "";
+}
+
+function mapLink(address) {
+  if (hasCoordinates(address)) {
+    const lat = Number(address.lat);
+    const lng = Number(address.lng);
+    return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
+  }
+  return `https://www.openstreetmap.org/search?query=${encodeURIComponent(addressText(address))}`;
+}
+
+function LocationMap({ address }) {
+  if (!hasCoordinates(address)) return null;
+  const lat = Number(address.lat);
+  const lng = Number(address.lng);
+  const delta = 0.008;
+  const bbox = `${lng - delta},${lat - delta},${lng + delta},${lat + delta}`;
+  const src = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat},${lng}`;
+  return (
+    <iframe
+      className="account-map"
+      title={`Map for ${address.label || "delivery"} address`}
+      src={src}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+    />
+  );
+}
+
+function FormField({ label, value, onChange, error, type = "text", ...props }) {
+  const id = `account-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  return (
+    <label className="account-field" htmlFor={id}>
+      <span>{label}</span>
+      <input
+        id={id}
+        type={type}
+        value={value}
+        onChange={onChange}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        {...props}
+      />
+      {error && <small className="account-field-error" id={`${id}-error`}>{error}</small>}
+    </label>
+  );
+}
+
+function AddressDetails({ address }) {
+  return (
+    <div className="account-address-details">
+      <strong>{address?.fullName || "Delivery address"}</strong>
+      <p>{addressText(address)}</p>
+      {address?.mobile && <p>Phone: {address.mobile}</p>}
+      {hasCoordinates(address) && (
+        <p className="account-coordinates">Location: {Number(address.lat).toFixed(5)}, {Number(address.lng).toFixed(5)}</p>
+      )}
+      <a className="account-text-link" href={mapLink(address)} target="_blank" rel="noreferrer">
+        View on map <span aria-hidden="true">↗</span>
+      </a>
+      <LocationMap address={address} />
+    </div>
+  );
+}
+
+function OrderTimeline({ status }) {
+  const currentStep = ORDER_STEPS.indexOf(status);
+  return (
+    <ol className={`account-timeline${status === "Cancelled" ? " is-cancelled" : ""}`} aria-label={`Order status: ${status}`}>
+      {ORDER_STEPS.map((step, index) => {
+        const complete = status !== "Cancelled" && currentStep >= index;
+        return (
+          <li className={complete ? "is-complete" : ""} key={step}>
+            <span className="account-timeline-dot" aria-hidden="true">{complete ? "✓" : index + 1}</span>
+            <span>{step}</span>
+          </li>
+        );
+      })}
+      {status === "Cancelled" && <li className="account-cancelled-step">Cancelled</li>}
+    </ol>
+  );
+}
 
 export default function CustomerDashboard() {
   const router = useRouter();
@@ -155,10 +162,6 @@ export default function CustomerDashboard() {
     isAuthenticated,
     addresses,
     orders,
-    paymentMethods,
-    notifications,
-    unreadNotificationsCount,
-    supportRequests,
     logout,
     updateProfile,
     changePassword,
@@ -166,1407 +169,403 @@ export default function CustomerDashboard() {
     updateAddress,
     deleteAddress,
     setDefaultAddress,
-    addPaymentMethod,
-    deletePaymentMethod,
-    setDefaultPaymentMethod,
-    markNotificationRead,
-    markAllNotificationsRead,
-    createSupportRequest,
-    refreshOrdersFromStorage,
   } = useAuth();
 
-  const {
-    cart,
-    wishlist,
-    cartCount,
-    wishlistCount,
-    setQuantity,
-    removeFromCart,
-    moveToCart,
-    moveToWishlist,
-    removeFromWishlist,
-  } = useShopStore();
-
   const [activeTab, setActiveTab] = useState("overview");
-  const [selectedOrderId, setSelectedOrderId] = useState(null);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [orderFilter, setOrderFilter] = useState("all");
-
-  // Profile form
-  const [profileName, setProfileName] = useState("");
-  const [profileEmail, setProfileEmail] = useState("");
-  const [profileMobile, setProfileMobile] = useState("");
-  const [profileMsg, setProfileMsg] = useState({ type: "", text: "" });
-
-  // Address form
-  const [addressFormOpen, setAddressFormOpen] = useState(false);
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
+  const [orderAddressFilter, setOrderAddressFilter] = useState("all");
+  const [addressDraft, setAddressDraft] = useState(null);
   const [editingAddressId, setEditingAddressId] = useState(null);
-  const [addrDraft, setAddrDraft] = useState(EMPTY_ADDRESS);
-  const [addrError, setAddrError] = useState("");
+  const [addressErrors, setAddressErrors] = useState({});
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileMessage, setProfileMessage] = useState("");
+  const [passwordDraft, setPasswordDraft] = useState({ current: "", next: "", confirm: "" });
+  const [passwordMessage, setPasswordMessage] = useState("");
 
-  // Payment form
-  const [payFormOpen, setPayFormOpen] = useState(false);
-  const [payType, setPayType] = useState("upi");
-  const [upiHandle, setUpiHandle] = useState("");
-  const [upiLabel, setUpiLabel] = useState("");
-  const [cardHolder, setCardHolder] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [payMsg, setPayMsg] = useState({ type: "", text: "" });
-
-  // Support form
-  const [supportOrderId, setSupportOrderId] = useState("");
-  const [supportType, setSupportType] = useState("Return Request");
-  const [supportSubject, setSupportSubject] = useState("");
-  const [supportReason, setSupportReason] = useState("");
-  const [supportMsg, setSupportMsg] = useState({ type: "", text: "" });
-
-  // Change password form
-  const [currentPw, setCurrentPw] = useState("");
-  const [newPw, setNewPw] = useState("");
-  const [confirmNewPw, setConfirmNewPw] = useState("");
-  const [showPwFields, setShowPwFields] = useState(false);
-  const [pwMsg, setPwMsg] = useState({ type: "", text: "" });
-
-  // Invoice print modal/view
-  const [showInvoice, setShowInvoice] = useState(false);
-
-  // Route Protection: redirect unauthenticated visitors to /login
   useEffect(() => {
-    if (hydrated && !isAuthenticated) {
-      router.replace("/login?redirect=/account");
-    }
+    if (hydrated && !isAuthenticated) router.replace("/login?redirect=/account");
   }, [hydrated, isAuthenticated, router]);
 
-  // Sync URL query ?tab=...&orderId=...
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get("tab");
-    const orderParam = params.get("orderId");
-    if (tabParam) {
-      setActiveTab(tabParam);
-    }
-    if (orderParam) {
-      setSelectedOrderId(orderParam);
-      setActiveTab("order-details");
-    }
-    refreshOrdersFromStorage();
-  }, [refreshOrdersFromStorage]);
-
-  // Populate profile fields when user loads
   useEffect(() => {
     if (user) {
       setProfileName(user.fullName || "");
-      setProfileEmail(user.email || "");
-      setProfileMobile(user.mobile || "");
+      setProfilePhone(user.mobile || "");
     }
   }, [user]);
 
-  const selectedOrder = useMemo(
-    () => orders.find((o) => o.orderId === selectedOrderId) || null,
-    [orders, selectedOrderId]
+  const actualOrders = useMemo(
+    () => orders
+      .filter((order) => !order.isDemo)
+      .slice()
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()),
+    [orders],
   );
+  const activeOrders = actualOrders.filter((order) => !["Delivered", "Cancelled"].includes(orderStatus(order))).length;
+  const defaultAddress = addresses.find((address) => address.isDefault) || addresses[0] || null;
+  const filteredOrders = actualOrders.filter((order) => {
+    const statusMatches = orderStatusFilter === "all" || orderStatus(order) === orderStatusFilter;
+    const addressMatches = orderAddressFilter === "all" || addresses.some((address) =>
+      address.id === orderAddressFilter && sameAddress(address, order.shippingAddress));
+    return statusMatches && addressMatches;
+  });
 
-  const filteredOrders = useMemo(() => {
-    if (orderFilter === "all") return orders;
-    return orders.filter((o) => getOrderStatus(o).toLowerCase().includes(orderFilter));
-  }, [orders, orderFilter]);
+  function sameAddress(first, second) {
+    if (!first || !second) return false;
+    if (first.id && second.id && first.id === second.id) return true;
+    const normalize = (value) => String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+    return ["address", "landmark", "city", "state", "pincode"]
+      .every((key) => normalize(first[key]) === normalize(second[key]));
+  }
 
-  const cartSubtotal = useMemo(
-    () => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
-    [cart]
-  );
+  function startAddressForm(address = null) {
+    setEditingAddressId(address?.id || null);
+    const savedLabel = ["Home", "Work", "Other"].includes(address?.label) ? address.label : "Other";
+    setAddressDraft({ ...EMPTY_ADDRESS, fullName: user?.fullName || "", mobile: user?.mobile || "", ...address, label: address ? savedLabel : "Home" });
+    setAddressErrors({});
+    setLocationError("");
+  }
+
+  function saveAddress(event) {
+    event.preventDefault();
+    const errors = {};
+    if (!addressDraft.fullName.trim()) errors.fullName = "Enter the recipient's full name.";
+    if (!/^\d{10}$/.test(addressDraft.mobile.replace(/\D/g, ""))) errors.mobile = "Enter a 10-digit phone number.";
+    if (!addressDraft.address.trim()) errors.address = "Enter a house number and street.";
+    if (!addressDraft.city.trim()) errors.city = "Enter a city.";
+    if (!addressDraft.state.trim()) errors.state = "Enter a state.";
+    if (!/^\d{6}$/.test(addressDraft.pincode.trim())) errors.pincode = "Enter a 6-digit pincode.";
+    const hasLat = String(addressDraft.lat).trim() !== "";
+    const hasLng = String(addressDraft.lng).trim() !== "";
+    if (hasLat !== hasLng) errors.coordinates = "Enter both latitude and longitude, or leave both blank.";
+    if (hasLat && hasLng && !hasCoordinates(addressDraft)) errors.coordinates = "Enter valid latitude and longitude.";
+    setAddressErrors(errors);
+    if (Object.keys(errors).length) return;
+    const payload = {
+      ...addressDraft,
+      mobile: addressDraft.mobile.replace(/\D/g, ""),
+      pincode: addressDraft.pincode.trim(),
+      lat: hasLat ? Number(addressDraft.lat) : "",
+      lng: hasLng ? Number(addressDraft.lng) : "",
+    };
+    if (editingAddressId) updateAddress(editingAddressId, payload);
+    else addAddress(payload);
+    setAddressDraft(null);
+    setEditingAddressId(null);
+  }
+
+  function useCurrentLocation() {
+    setLocationError("");
+    if (!navigator.geolocation) {
+      setLocationError("Location is not available in this browser. You can enter the address manually.");
+      return;
+    }
+    setLocationLoading(true);
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      const { latitude, longitude } = position.coords;
+      setAddressDraft((current) => ({ ...current, lat: latitude, lng: longitude }));
+      try {
+        const params = new URLSearchParams({
+          format: "jsonv2",
+          lat: String(latitude),
+          lon: String(longitude),
+          addressdetails: "1",
+        });
+        const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`, {
+          headers: { "Accept-Language": "en" },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error(`Address lookup returned ${response.status}.`);
+        const result = await response.json();
+        const parts = result.address || {};
+        const road = [parts.house_number, parts.road].filter(Boolean).join(" ");
+        const locality = parts.neighbourhood || parts.suburb || parts.residential || parts.village || "";
+        const city = parts.city || parts.town || parts.village || parts.county || "";
+        setAddressDraft((current) => ({
+          ...current,
+          address: road || current.address,
+          landmark: locality || current.landmark,
+          city: city || current.city,
+          state: parts.state || current.state,
+          pincode: /^\d{6}$/.test(parts.postcode || "") ? parts.postcode : current.pincode,
+        }));
+      } catch (error) {
+        console.error("Could not look up the current location address.", error);
+        setLocationError("We saved your coordinates, but could not find the address. Please complete the fields manually.");
+      } finally {
+        setLocationLoading(false);
+      }
+    }, (error) => {
+      setLocationLoading(false);
+      if (error.code === 1) {
+        setLocationError("Location permission was denied. Allow access or enter your address manually.");
+      } else if (error.code === 3) {
+        setLocationError("Location request timed out. Try again or enter your address manually.");
+      } else {
+        setLocationError("Your location is unavailable. Try again or enter your address manually.");
+      }
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  }
+
+  function saveProfile(event) {
+    event.preventDefault();
+    setProfileMessage("");
+    if (profileName.trim().length < 2) {
+      setProfileMessage("Enter your full name (at least 2 characters).");
+      return;
+    }
+    if (!/^\d{10}$/.test(profilePhone.replace(/\D/g, ""))) {
+      setProfileMessage("Enter a valid 10-digit phone number.");
+      return;
+    }
+    const result = updateProfile({ fullName: profileName.trim(), email: user.email, mobile: profilePhone });
+    setProfileMessage(result?.ok ? "Profile changes saved." : result?.error || "Profile could not be saved.");
+  }
+
+  function savePassword(event) {
+    event.preventDefault();
+    setPasswordMessage("");
+    if (passwordDraft.next.length < 6) {
+      setPasswordMessage("New password must be at least 6 characters.");
+      return;
+    }
+    if (passwordDraft.next !== passwordDraft.confirm) {
+      setPasswordMessage("New passwords do not match.");
+      return;
+    }
+    const result = changePassword({ currentPassword: passwordDraft.current, newPassword: passwordDraft.next });
+    if (!result?.ok) {
+      setPasswordMessage(result?.error || "Password could not be changed.");
+      return;
+    }
+    setPasswordDraft({ current: "", next: "", confirm: "" });
+    setPasswordMessage("Password updated successfully.");
+  }
+
+  function handleLogout() {
+    logout();
+    router.replace("/login");
+  }
 
   if (!hydrated || !isAuthenticated || !user) {
     return (
-      <div className="shop-page-frame">
+      <div className="shop-page-frame account-dashboard">
         <Header />
-        <main className="shop-main acct-guard-main">
-          <div className="acct-guard-card">
-            <div className="acct-spinner" aria-hidden="true" />
-            <h2>Verifying your Mitra Shop session...</h2>
-            <p>Protected customer area. Redirecting to sign in if needed.</p>
+        <main className="account-main">
+          <div className="account-wrap">
+            <section className="account-card account-guard" role="status">
+              <span className="account-spinner" aria-hidden="true" />
+              <h1>Checking your account…</h1>
+              <p>You&apos;ll be redirected to sign in if you are not logged in.</p>
+            </section>
           </div>
         </main>
         <Footer />
+        <AccountStyles />
       </div>
     );
   }
 
-  const initials = user.fullName
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0].toUpperCase())
-    .join("");
-
-  const selectTab = (tabId, orderId = null) => {
-    setActiveTab(tabId);
-    setSelectedOrderId(orderId);
-    setShowInvoice(false);
-    setMobileNavOpen(false);
-  };
-
-  const handleLogout = () => {
-    logout();
-    router.replace("/login");
-  };
-
-  const handleProfileSave = (e) => {
-    e.preventDefault();
-    if (profileName.trim().length < 2) {
-      setProfileMsg({ type: "error", text: "Full name must be at least 2 characters." });
-      return;
-    }
-    if (!/^\S+@\S+\.\S+$/.test(profileEmail.trim())) {
-      setProfileMsg({ type: "error", text: "Enter a valid email address." });
-      return;
-    }
-    if (profileMobile.replace(/\D/g, "").length !== 10) {
-      setProfileMsg({ type: "error", text: "Enter a valid 10-digit mobile number." });
-      return;
-    }
-    const res = updateProfile({
-      fullName: profileName,
-      email: profileEmail,
-      mobile: profileMobile,
-    });
-    if (!res.ok) {
-      setProfileMsg({ type: "error", text: res.error });
-      return;
-    }
-    setProfileMsg({ type: "success", text: "Your profile has been updated." });
-  };
-
-  const openNewAddressForm = () => {
-    setEditingAddressId(null);
-    setAddrDraft({
-      ...EMPTY_ADDRESS,
-      fullName: user.fullName,
-      email: user.email,
-      mobile: user.mobile,
-    });
-    setAddrError("");
-    setAddressFormOpen(true);
-  };
-
-  const openEditAddressForm = (addr) => {
-    setEditingAddressId(addr.id);
-    setAddrDraft({ ...EMPTY_ADDRESS, ...addr });
-    setAddrError("");
-    setAddressFormOpen(true);
-  };
-
-  const handleAddressSave = (e) => {
-    e.preventDefault();
-    if (
-      !addrDraft.fullName.trim() ||
-      addrDraft.mobile.replace(/\D/g, "").length !== 10 ||
-      !addrDraft.address.trim() ||
-      !addrDraft.city.trim() ||
-      !/^\d{6}$/.test(addrDraft.pincode.trim())
-    ) {
-      setAddrError("Please enter full name, 10-digit mobile, street address, city, and 6-digit PIN code.");
-      return;
-    }
-    if (editingAddressId) {
-      updateAddress(editingAddressId, addrDraft);
-    } else {
-      addAddress(addrDraft);
-    }
-    setAddressFormOpen(false);
-    setEditingAddressId(null);
-  };
-
-  const handleAddPayment = (e) => {
-    e.preventDefault();
-    setPayMsg({ type: "", text: "" });
-    if (payType === "upi") {
-      if (!/^[\w.-]+@[\w.-]+$/.test(upiHandle.trim())) {
-        setPayMsg({ type: "error", text: "Enter a valid UPI ID (e.g. name@okaxis)." });
-        return;
-      }
-      const res = addPaymentMethod({ type: "upi", upiHandle, label: upiLabel });
-      if (!res.ok) {
-        setPayMsg({ type: "error", text: res.error });
-        return;
-      }
-      setUpiHandle("");
-      setUpiLabel("");
-      setPayFormOpen(false);
-      setPayMsg({ type: "success", text: "UPI ID saved." });
-    } else {
-      if (!cardHolder.trim() || cardNumber.replace(/\D/g, "").length < 13 || !/^\d{2}\/\d{2}$/.test(cardExpiry.trim())) {
-        setPayMsg({ type: "error", text: "Enter cardholder name, valid card number, and expiry (MM/YY)." });
-        return;
-      }
-      const res = addPaymentMethod({ type: "card", cardNumber, expiry: cardExpiry, holderName: cardHolder });
-      if (!res.ok) {
-        setPayMsg({ type: "error", text: res.error });
-        return;
-      }
-      setCardHolder("");
-      setCardNumber("");
-      setCardExpiry("");
-      setPayFormOpen(false);
-      setPayMsg({ type: "success", text: "Card tokenized & saved (only last 4 digits stored)." });
-    }
-  };
-
-  const handleSupportSubmit = (e) => {
-    e.preventDefault();
-    if (!supportSubject.trim() || supportReason.trim().length < 10) {
-      setSupportMsg({ type: "error", text: "Please enter a subject and at least 10 characters describing your request." });
-      return;
-    }
-    createSupportRequest({
-      orderId: supportOrderId,
-      type: supportType,
-      subject: supportSubject,
-      reason: supportReason,
-    });
-    setSupportSubject("");
-    setSupportReason("");
-    setSupportOrderId("");
-    setSupportMsg({ type: "success", text: "Your request has been logged in Demo Support." });
-  };
-
-  const handlePasswordChange = (e) => {
-    e.preventDefault();
-    setPwMsg({ type: "", text: "" });
-    if (!currentPw) {
-      setPwMsg({ type: "error", text: "Enter your current password." });
-      return;
-    }
-    if (newPw.length < 6) {
-      setPwMsg({ type: "error", text: "New password must be at least 6 characters." });
-      return;
-    }
-    if (newPw !== confirmNewPw) {
-      setPwMsg({ type: "error", text: "New passwords do not match." });
-      return;
-    }
-    const res = changePassword({ currentPassword: currentPw, newPassword: newPw });
-    if (!res.ok) {
-      setPwMsg({ type: "error", text: res.error });
-      return;
-    }
-    setCurrentPw("");
-    setNewPw("");
-    setConfirmNewPw("");
-    setPwMsg({ type: "success", text: "Password updated successfully." });
-  };
+  const navButtons = () => TABS.map((tab) => (
+    <button
+      key={tab.id}
+      type="button"
+      className={`account-tab${activeTab === tab.id ? " is-active" : ""}`}
+      aria-label={`Open ${tab.label}`}
+      aria-current={activeTab === tab.id ? "page" : undefined}
+      onClick={() => setActiveTab(tab.id)}
+    >
+      {tab.label}
+    </button>
+  ));
 
   return (
-    <div className="shop-page-frame">
+    <div className="shop-page-frame account-dashboard">
       <Header />
-      <main className="shop-main acct-main">
-        <div className="acct-shell">
-          {/* Mobile Section Bar */}
-          <div className="acct-mobile-bar">
-            <div className="acct-mobile-user">
-              <span className="acct-avatar acct-avatar--sm">{initials}</span>
-              <div>
-                <strong>{user.fullName}</strong>
-                <small>Demo Account</small>
+      <main className="account-main">
+        <div className="account-wrap">
+          <div className="account-mobile-tabs" aria-label="Account sections">{navButtons()}</div>
+          <div className="account-layout">
+            <aside className="account-sidebar">
+              <div className="account-identity">
+                <span className="account-avatar" aria-hidden="true">{user.fullName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span>
+                <div><strong>{user.fullName}</strong><span>{user.email}</span></div>
               </div>
-            </div>
-            <button
-              type="button"
-              className="acct-mobile-menu-btn"
-              onClick={() => setMobileNavOpen((o) => !o)}
-              aria-expanded={mobileNavOpen}
-            >
-              {mobileNavOpen ? "Close Menu ✕" : "Account Menu ☰"}
-            </button>
-          </div>
-
-          <div className="acct-layout">
-            {/* Sidebar Navigation */}
-            <aside className={`acct-sidebar ${mobileNavOpen ? "is-open" : ""}`} aria-label="Customer dashboard navigation">
-              <div className="acct-user-card">
-                <div className="acct-avatar">{initials}</div>
-                <div className="acct-user-meta">
-                  <span className="acct-demo-pill">Demo Account</span>
-                  <h2>{user.fullName}</h2>
-                  <p>{user.email}</p>
-                </div>
+              <nav className="account-sidebar-tabs" aria-label="Account sections">{navButtons()}</nav>
+              <div className="account-secondary-nav">
+                <a href="/wishlist">Wishlist</a>
+                <a href="/cart">Cart</a>
+                <button type="button" className="account-logout" aria-label="Log out of Mitra Shop" onClick={handleLogout}>Logout</button>
               </div>
-
-              <nav className="acct-nav">
-                {NAV_ITEMS.map((item) => {
-                  const isActive =
-                    activeTab === item.id ||
-                    (activeTab === "order-details" && item.id === "orders");
-                  let badge = null;
-                  if (item.id === "orders" && orders.length > 0) badge = orders.length;
-                  if (item.id === "wishlist" && wishlistCount > 0) badge = wishlistCount;
-                  if (item.id === "cart" && cartCount > 0) badge = cartCount;
-                  if (item.id === "notifications" && unreadNotificationsCount > 0) {
-                    badge = unreadNotificationsCount;
-                  }
-
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`acct-nav-item ${isActive ? "is-active" : ""}`}
-                      onClick={() => selectTab(item.id)}
-                    >
-                      <NavIcon name={item.icon} />
-                      <span>{item.label}</span>
-                      {badge !== null && <b className="acct-nav-badge">{badge}</b>}
-                    </button>
-                  );
-                })}
-                <button type="button" className="acct-nav-item acct-nav-item--logout" onClick={handleLogout}>
-                  <NavIcon name="logout" />
-                  <span>Logout</span>
-                </button>
-              </nav>
             </aside>
 
-            {/* Main Panel */}
-            <section className="acct-content">
-              {/* 1. OVERVIEW */}
+            <section className="account-content">
               {activeTab === "overview" && (
-                <div className="acct-section">
-                  <div className="acct-hero-banner">
-                    <div>
-                      <span className="acct-eyebrow">CUSTOMER DASHBOARD</span>
-                      <h1>Welcome back, {user.fullName.split(" ")[0]}</h1>
-                      <p>
-                        Manage your Mitra Shop orders, saved delivery addresses, wishlist, and account security from one place.
-                      </p>
+                <div className="account-section">
+                  <header className="account-welcome">
+                    <span className="account-eyebrow">YOUR MITRA SHOP ACCOUNT</span>
+                    <h1>Welcome back, {user.fullName.split(" ")[0]}</h1>
+                    <p>{user.email}{user.mobile ? ` · ${user.mobile}` : ""}</p>
+                  </header>
+                  <div className="account-stats">
+                    <article className="account-card account-stat"><span>Total orders</span><strong>{actualOrders.length}</strong></article>
+                    <article className="account-card account-stat"><span>Active orders</span><strong>{activeOrders}</strong></article>
+                    <article className="account-card account-stat"><span>Saved addresses</span><strong>{addresses.length}</strong></article>
+                  </div>
+                  <section className="account-card">
+                    <div className="account-card-heading">
+                      <div><h2>Recent orders</h2><p>Your latest order activity</p></div>
+                      <button type="button" className="account-text-link" aria-label="Show all orders" onClick={() => setActiveTab("orders")}>View all</button>
                     </div>
-                    <a href="/landing-page-two#products" className="shop-button shop-button--outline acct-hero-cta">
-                      Continue Shopping
-                    </a>
-                  </div>
-
-                  <div className="acct-demo-notice">
-                    <strong>Demo Mode Active:</strong> Account, orders, and payment methods are stored locally in your browser without a live backend server.
-                  </div>
-
-                  <div className="acct-stats-grid">
-                    <button type="button" className="acct-stat-card" onClick={() => selectTab("orders")}>
-                      <span className="acct-stat-label">Total Orders</span>
-                      <strong className="acct-stat-value">{orders.length}</strong>
-                      <small>View order history →</small>
-                    </button>
-                    <button type="button" className="acct-stat-card" onClick={() => selectTab("cart")}>
-                      <span className="acct-stat-label">Items in Cart</span>
-                      <strong className="acct-stat-value">{cartCount}</strong>
-                      <small>{money(cartSubtotal)} subtotal →</small>
-                    </button>
-                    <button type="button" className="acct-stat-card" onClick={() => selectTab("wishlist")}>
-                      <span className="acct-stat-label">Wishlist</span>
-                      <strong className="acct-stat-value">{wishlistCount}</strong>
-                      <small>Saved components →</small>
-                    </button>
-                    <button type="button" className="acct-stat-card" onClick={() => selectTab("addresses")}>
-                      <span className="acct-stat-label">Saved Addresses</span>
-                      <strong className="acct-stat-value">{addresses.length}</strong>
-                      <small>Manage delivery locations →</small>
-                    </button>
-                  </div>
-
-                  <div className="acct-card">
-                    <div className="acct-card__head">
-                      <h2>Recent Orders</h2>
-                      <button type="button" className="acct-link-btn" onClick={() => selectTab("orders")}>
-                        View all orders
-                      </button>
-                    </div>
-
-                    {orders.length === 0 ? (
-                      <div className="acct-empty-inline">
-                        <p>You haven&apos;t placed any orders yet with this account.</p>
-                        <a href="/landing-page-two#products" className="shop-button shop-button--small">
-                          Explore Products
-                        </a>
-                      </div>
-                    ) : (
-                      <div className="acct-orders-list">
-                        {orders.slice(0, 3).map((order) => (
-                          <article key={order.orderId} className="acct-order-row">
-                            <div>
-                              <div className="acct-order-id">
-                                <strong>#{order.orderId}</strong>
-                                <span className={`acct-status-badge acct-status--${getOrderStatus(order).toLowerCase().replace(/\s+/g, "-")}`}>
-                                  {getOrderStatus(order)}
-                                </span>
-                              </div>
-                              <p className="acct-order-meta">
-                                {formatDate(order.createdAt)} • {order.items.reduce((s, i) => s + i.quantity, 0)} item(s) • {order.payment?.label}
-                              </p>
-                            </div>
-                            <div className="acct-order-right">
-                              <strong>{money(order.pricing?.grandTotal)}</strong>
-                              <button
-                                type="button"
-                                className="shop-button shop-button--small"
-                                onClick={() => selectTab("order-details", order.orderId)}
-                              >
-                                Order Details
-                              </button>
-                            </div>
+                    {actualOrders.length ? (
+                      <div className="account-recent-list">
+                        {actualOrders.slice(0, 3).map((order) => (
+                          <article className="account-recent-row" key={order.orderId}>
+                            <div><strong>#{order.orderId}</strong><span>{formatDate(order.createdAt)} · {order.items?.length || 0} item(s)</span></div>
+                            <div className="account-recent-total"><span className={`account-status status-${orderStatus(order).toLowerCase().replace(/\s+/g, "-")}`}>{orderStatus(order)}</span><strong>{money(orderTotal(order))}</strong></div>
                           </article>
                         ))}
                       </div>
+                    ) : <EmptyOrders />}
+                  </section>
+                  <section className="account-card">
+                    <div className="account-card-heading"><div><h2>Default address</h2><p>Your preferred delivery location</p></div></div>
+                    {defaultAddress ? (
+                      <div className="account-default-address">
+                        <AddressDetails address={defaultAddress} />
+                        <button type="button" className="account-button account-button-secondary" aria-label="Manage saved addresses" onClick={() => setActiveTab("addresses")}>Manage addresses</button>
+                      </div>
+                    ) : (
+                      <div className="account-empty"><p>No saved address yet.</p><button type="button" className="account-button" aria-label="Add a delivery address" onClick={() => { setActiveTab("addresses"); startAddressForm(); }}>Add address</button></div>
                     )}
-                  </div>
+                  </section>
                 </div>
               )}
 
-              {/* 2. MY PROFILE */}
-              {activeTab === "profile" && (
-                <div className="acct-section">
-                  <div className="acct-section-head">
-                    <h1>My Profile</h1>
-                    <p>Keep your personal details accurate for order updates and invoices.</p>
-                  </div>
-
-                  <div className="acct-card">
-                    {profileMsg.text && (
-                      <div className={`auth-alert auth-alert--${profileMsg.type}`}>{profileMsg.text}</div>
-                    )}
-                    <form className="acct-form" onSubmit={handleProfileSave}>
-                      <div className="acct-form-grid">
-                        <div className="auth-field">
-                          <label htmlFor="prof-name">Full Name</label>
-                          <input
-                            id="prof-name"
-                            type="text"
-                            value={profileName}
-                            onChange={(e) => setProfileName(e.target.value)}
-                          />
-                        </div>
-                        <div className="auth-field">
-                          <label htmlFor="prof-email">Email Address</label>
-                          <input
-                            id="prof-email"
-                            type="email"
-                            value={profileEmail}
-                            onChange={(e) => setProfileEmail(e.target.value)}
-                          />
-                        </div>
-                        <div className="auth-field">
-                          <label htmlFor="prof-mobile">Mobile Number</label>
-                          <input
-                            id="prof-mobile"
-                            type="tel"
-                            value={profileMobile}
-                            onChange={(e) => setProfileMobile(e.target.value)}
-                          />
-                        </div>
-                        <div className="auth-field">
-                          <label>Member Since</label>
-                          <input type="text" value={formatDate(user.createdAt)} disabled />
-                        </div>
-                      </div>
-                      <div className="acct-form-actions">
-                        <button type="submit" className="shop-button shop-button--primary">
-                          Save Profile Changes
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                </div>
-              )}
-
-              {/* 3. MY ORDERS */}
               {activeTab === "orders" && (
-                <div className="acct-section">
-                  <div className="acct-section-head acct-section-head--row">
-                    <div>
-                      <h1>My Orders</h1>
-                      <p>Track deliveries, review items, and open invoices.</p>
-                    </div>
-                    <select
-                      aria-label="Filter orders by status"
-                      className="acct-filter-select"
-                      value={orderFilter}
-                      onChange={(e) => setOrderFilter(e.target.value)}
-                    >
-                      <option value="all">All Orders ({orders.length})</option>
-                      <option value="transit">In Transit</option>
-                      <option value="deliver">Delivered</option>
-                      <option value="process">Processing / Confirmed</option>
-                    </select>
+                <div className="account-section">
+                  <header className="account-page-heading"><div><h1>My Orders</h1><p>Order details, delivery addresses and tracking updates.</p></div></header>
+                  <div className="account-filters">
+                    <label><span>Filter by status</span><select aria-label="Filter orders by status" value={orderStatusFilter} onChange={(event) => setOrderStatusFilter(event.target.value)}><option value="all">All statuses</option>{STATUS_OPTIONS.map((status) => <option value={status} key={status}>{status}</option>)}</select></label>
+                    <label><span>Filter by address</span><select aria-label="Filter orders by saved address" value={orderAddressFilter} onChange={(event) => setOrderAddressFilter(event.target.value)}><option value="all">All addresses</option>{addresses.map((address) => <option value={address.id} key={address.id}>{address.label || address.address}, {address.city}</option>)}</select></label>
                   </div>
-
-                  {filteredOrders.length === 0 ? (
-                    <div className="acct-card acct-empty-inline">
-                      <p>No orders match this filter yet.</p>
-                      <a href="/landing-page-two#products" className="shop-button shop-button--primary">
-                        Browse Mitra Shop
-                      </a>
-                    </div>
-                  ) : (
-                    <div className="acct-orders-stack">
-                      {filteredOrders.map((order) => (
-                        <article key={order.orderId} className="acct-card acct-order-card">
-                          <div className="acct-order-card__top">
-                            <div>
-                              <span className="acct-eyebrow">ORDER ID</span>
-                              <h3>#{order.orderId}</h3>
-                              <p>Placed on {formatDate(order.createdAt)}</p>
+                  {!actualOrders.length ? <EmptyOrders /> : filteredOrders.length ? (
+                    <div className="account-order-list">
+                      {filteredOrders.map((order) => {
+                        const status = orderStatus(order);
+                        const shipping = order.shippingAddress || {};
+                        const savedLocation = addresses.find((address) => sameAddress(address, shipping));
+                        const shippingWithLocation = hasCoordinates(shipping)
+                          ? shipping
+                          : { ...shipping, lat: savedLocation?.lat, lng: savedLocation?.lng };
+                        const payment = order.payment?.label || order.payment?.method || "Not specified";
+                        return (
+                          <article className="account-card account-order" key={order.orderId}>
+                            <div className="account-order-heading">
+                              <div><span className="account-eyebrow">ORDER ID</span><h2>#{order.orderId}</h2><span>Placed {formatDate(order.createdAt)}</span></div>
+                              <div className="account-order-price"><span className={`account-status status-${status.toLowerCase().replace(/\s+/g, "-")}`}>{status}</span><strong>{money(orderTotal(order))}</strong></div>
                             </div>
-                            <div className="acct-order-card__status">
-                              <span className={`acct-status-badge acct-status--${getOrderStatus(order).toLowerCase().replace(/\s+/g, "-")}`}>
-                                {getOrderStatus(order)}
-                              </span>
-                              <strong>{money(order.pricing?.grandTotal)}</strong>
-                            </div>
-                          </div>
-
-                          <div className="acct-order-card__items">
-                            {order.items.map((item) => (
-                              <div key={item.id} className="acct-order-mini-item">
-                                <img src={imageUrl(item.image, 120)} alt={item.name} />
-                                <div>
-                                  <strong>{item.name}</strong>
-                                  <span>Qty: {item.quantity} × {money(item.price)}</span>
+                            <OrderTimeline status={status} />
+                            <div className="account-order-items">
+                              {(order.items || []).map((item, index) => (
+                                <div className="account-order-item" key={`${item.id || item.name}-${index}`}>
+                                  {item.image ? <img src={imageUrl(item.image)} alt={item.name || "Order item"} /> : <span className="account-product-placeholder" aria-hidden="true">MS</span>}
+                                  <span className="account-item-name">{item.name || "Item"}</span>
+                                  <span>Qty {item.quantity || 1}</span>
+                                  <strong>{money(item.total ?? (item.price || 0) * (item.quantity || 1))}</strong>
                                 </div>
-                              </div>
-                            ))}
-                          </div>
-
-                          <div className="acct-order-card__foot">
-                            <span>Payment: {order.payment?.label} ({order.payment?.status})</span>
-                            <button
-                              type="button"
-                              className="shop-button shop-button--primary acct-btn-sm"
-                              onClick={() => selectTab("order-details", order.orderId)}
-                            >
-                              View Order Details &amp; Invoice
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 4. ORDER DETAILS */}
-              {activeTab === "order-details" && (
-                <div className="acct-section">
-                  <div className="acct-section-head acct-section-head--row">
-                    <div>
-                      <button type="button" className="auth-back-link" onClick={() => selectTab("orders")}>
-                        ← Back to My Orders
-                      </button>
-                      <h1>{selectedOrder ? `Order #${selectedOrder.orderId}` : "Order Details"}</h1>
-                      {selectedOrder && (
-                        <p>Placed on {formatDate(selectedOrder.createdAt)} • {getOrderStatus(selectedOrder)}</p>
-                      )}
-                    </div>
-                    {selectedOrder && (
-                      <button
-                        type="button"
-                        className="shop-button shop-button--outline"
-                        onClick={() => setShowInvoice((v) => !v)}
-                      >
-                        {showInvoice ? "Hide Invoice" : "View / Print Invoice"}
-                      </button>
-                    )}
-                  </div>
-
-                  {!selectedOrder ? (
-                    <div className="acct-card acct-empty-inline">
-                      <p>Order not found or belongs to another account.</p>
-                      <button type="button" className="shop-button shop-button--primary" onClick={() => selectTab("orders")}>
-                        Return to My Orders
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      {/* Delivery Tracking Stepper */}
-                      <div className="acct-card">
-                        <div className="acct-card__head">
-                          <h2>Delivery Tracking</h2>
-                          <span className="acct-track-eta">
-                            {selectedOrder.estimatedDelivery
-                              ? `Est. Delivery: ${formatDate(selectedOrder.estimatedDelivery)}`
-                              : "Standard Dispatch"}
-                          </span>
-                        </div>
-                        <div className="acct-stepper">
-                          {TRACKING_STEPS.map((label, idx) => {
-                            const currentStep = getTrackingStep(selectedOrder);
-                            const done = idx + 1 <= currentStep;
-                            return (
-                              <div key={label} className={`acct-step ${done ? "is-done" : ""}`}>
-                                <div className="acct-step__dot">{done ? "✓" : idx + 1}</div>
-                                <span>{label}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Printable Invoice Preview */}
-                      {showInvoice && (
-                        <div className="acct-card acct-invoice">
-                          <div className="acct-invoice__head">
-                            <div>
-                              <strong>MITRA SHOP — DEMO TAX INVOICE</strong>
-                              <p>Order #{selectedOrder.orderId} • Date: {formatDate(selectedOrder.createdAt)}</p>
-                            </div>
-                            <button
-                              type="button"
-                              className="shop-button shop-button--small"
-                              onClick={() => window.print()}
-                            >
-                              Print Invoice
-                            </button>
-                          </div>
-                          <div className="acct-invoice__parties">
-                            <div>
-                              <small>BILLED TO</small>
-                              <p><strong>{selectedOrder.customer?.fullName}</strong></p>
-                              <p>{selectedOrder.customer?.email}</p>
-                              <p>{selectedOrder.customer?.mobile}</p>
-                            </div>
-                            <div>
-                              <small>SHIPPED TO</small>
-                              <p>{selectedOrder.shippingAddress?.address}</p>
-                              <p>{selectedOrder.shippingAddress?.city}, {selectedOrder.shippingAddress?.state} - {selectedOrder.shippingAddress?.pincode}</p>
-                            </div>
-                          </div>
-                          <table className="acct-invoice__table">
-                            <thead>
-                              <tr>
-                                <th>Item</th>
-                                <th>Qty</th>
-                                <th>Unit Price</th>
-                                <th>Total</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {selectedOrder.items.map((item) => (
-                                <tr key={item.id}>
-                                  <td>{item.name}</td>
-                                  <td>{item.quantity}</td>
-                                  <td>{money(item.price)}</td>
-                                  <td>{money(item.total)}</td>
-                                </tr>
                               ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-
-                      <div className="acct-detail-grid">
-                        <div className="acct-card">
-                          <h2>Items Ordered ({selectedOrder.items.length})</h2>
-                          <div className="acct-detail-items">
-                            {selectedOrder.items.map((item) => (
-                              <div key={item.id} className="acct-detail-item">
-                                <img src={imageUrl(item.image, 160)} alt={item.name} />
-                                <div className="acct-detail-item__info">
-                                  <span className="acct-item-cat">{item.category}</span>
-                                  <a href={`/product/${item.id}`}>{item.name}</a>
-                                  <p>Qty: {item.quantity} × {money(item.price)}</p>
-                                </div>
-                                <strong>{money(item.total)}</strong>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="acct-detail-side">
-                          <div className="acct-card">
-                            <h2>Payment &amp; Summary</h2>
-                            <div className="acct-summary-row">
-                              <span>Method</span>
-                              <strong>{selectedOrder.payment?.label}</strong>
                             </div>
-                            <div className="acct-summary-row">
-                              <span>Status</span>
-                              <strong>{selectedOrder.payment?.status}</strong>
-                            </div>
-                            <hr className="acct-divider" />
-                            <div className="acct-summary-row">
-                              <span>Subtotal</span>
-                              <span>{money(selectedOrder.pricing?.subtotal)}</span>
-                            </div>
-                            {selectedOrder.pricing?.discount > 0 && (
-                              <div className="acct-summary-row acct-summary-row--green">
-                                <span>Discount ({selectedOrder.pricing.couponCode})</span>
-                                <span>−{money(selectedOrder.pricing.discount)}</span>
-                              </div>
-                            )}
-                            <div className="acct-summary-row">
-                              <span>Shipping</span>
-                              <span>{selectedOrder.pricing?.shipping === 0 ? "FREE" : money(selectedOrder.pricing?.shipping)}</span>
-                            </div>
-                            <div className="acct-summary-total">
-                              <span>Grand Total</span>
-                              <strong>{money(selectedOrder.pricing?.grandTotal)}</strong>
-                            </div>
-                          </div>
-
-                          <div className="acct-card">
-                            <h2>Delivery Address</h2>
-                            <p className="acct-addr-block">
-                              <strong>{selectedOrder.shippingAddress?.fullName}</strong><br />
-                              {selectedOrder.shippingAddress?.address}<br />
-                              {selectedOrder.shippingAddress?.landmark && <>{selectedOrder.shippingAddress.landmark}<br /></>}
-                              {selectedOrder.shippingAddress?.city}, {selectedOrder.shippingAddress?.state} — {selectedOrder.shippingAddress?.pincode}<br />
-                              Phone: {selectedOrder.shippingAddress?.mobile}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {/* 5. MY ADDRESSES */}
-              {activeTab === "addresses" && (
-                <div className="acct-section">
-                  <div className="acct-section-head acct-section-head--row">
-                    <div>
-                      <h1>My Addresses</h1>
-                      <p>Manage delivery addresses synced with Mitra Shop checkout.</p>
-                    </div>
-                    <button type="button" className="shop-button shop-button--primary" onClick={openNewAddressForm}>
-                      + Add New Address
-                    </button>
-                  </div>
-
-                  {addressFormOpen && (
-                    <div className="acct-card">
-                      <h2>{editingAddressId ? "Edit Delivery Address" : "Add New Delivery Address"}</h2>
-                      {addrError && <div className="auth-alert auth-alert--error">{addrError}</div>}
-                      <form className="acct-form" onSubmit={handleAddressSave}>
-                        <div className="acct-form-grid">
-                          <div className="auth-field">
-                            <label htmlFor="addr-label">Address Label</label>
-                            <input
-                              id="addr-label"
-                              type="text"
-                              value={addrDraft.label}
-                              onChange={(e) => setAddrDraft({ ...addrDraft, label: e.target.value })}
-                              placeholder="Home, Lab, Office"
-                            />
-                          </div>
-                          <div className="auth-field">
-                            <label htmlFor="addr-name">Recipient Name</label>
-                            <input
-                              id="addr-name"
-                              type="text"
-                              value={addrDraft.fullName}
-                              onChange={(e) => setAddrDraft({ ...addrDraft, fullName: e.target.value })}
-                            />
-                          </div>
-                          <div className="auth-field">
-                            <label htmlFor="addr-mobile">Mobile Number</label>
-                            <input
-                              id="addr-mobile"
-                              type="tel"
-                              value={addrDraft.mobile}
-                              onChange={(e) => setAddrDraft({ ...addrDraft, mobile: e.target.value })}
-                            />
-                          </div>
-                          <div className="auth-field">
-                            <label htmlFor="addr-pincode">PIN Code</label>
-                            <input
-                              id="addr-pincode"
-                              type="text"
-                              maxLength={6}
-                              value={addrDraft.pincode}
-                              onChange={(e) => setAddrDraft({ ...addrDraft, pincode: e.target.value })}
-                            />
-                          </div>
-                          <div className="auth-field acct-span-2">
-                            <label htmlFor="addr-street">Flat / House No. / Street</label>
-                            <input
-                              id="addr-street"
-                              type="text"
-                              value={addrDraft.address}
-                              onChange={(e) => setAddrDraft({ ...addrDraft, address: e.target.value })}
-                            />
-                          </div>
-                          <div className="auth-field">
-                            <label htmlFor="addr-landmark">Landmark (Optional)</label>
-                            <input
-                              id="addr-landmark"
-                              type="text"
-                              value={addrDraft.landmark}
-                              onChange={(e) => setAddrDraft({ ...addrDraft, landmark: e.target.value })}
-                            />
-                          </div>
-                          <div className="auth-field">
-                            <label htmlFor="addr-city">City</label>
-                            <input
-                              id="addr-city"
-                              type="text"
-                              value={addrDraft.city}
-                              onChange={(e) => setAddrDraft({ ...addrDraft, city: e.target.value })}
-                            />
-                          </div>
-                          <div className="auth-field">
-                            <label htmlFor="addr-state">State</label>
-                            <select
-                              id="addr-state"
-                              value={addrDraft.state}
-                              onChange={(e) => setAddrDraft({ ...addrDraft, state: e.target.value })}
-                            >
-                              <option value="Delhi NCR">Delhi NCR</option>
-                              <option value="Maharashtra">Maharashtra</option>
-                              <option value="Karnataka">Karnataka</option>
-                              <option value="Tamil Nadu">Tamil Nadu</option>
-                              <option value="Telangana">Telangana</option>
-                              <option value="Gujarat">Gujarat</option>
-                              <option value="West Bengal">West Bengal</option>
-                              <option value="Uttar Pradesh">Uttar Pradesh</option>
-                              <option value="Other">Other</option>
-                            </select>
-                          </div>
-                        </div>
-                        <label className="auth-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={addrDraft.isDefault}
-                            onChange={(e) => setAddrDraft({ ...addrDraft, isDefault: e.target.checked })}
-                          />
-                          <span>Set as default delivery address</span>
-                        </label>
-                        <div className="acct-form-actions">
-                          <button type="submit" className="shop-button shop-button--primary">
-                            Save Address
-                          </button>
-                          <button
-                            type="button"
-                            className="shop-button shop-button--outline"
-                            onClick={() => setAddressFormOpen(false)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  )}
-
-                  {addresses.length === 0 ? (
-                    <div className="acct-card acct-empty-inline">
-                      <p>No saved addresses yet. Add one for faster checkout.</p>
-                    </div>
-                  ) : (
-                    <div className="acct-address-grid">
-                      {addresses.map((addr) => (
-                        <article key={addr.id} className={`acct-card acct-address-card ${addr.isDefault ? "is-default" : ""}`}>
-                          <div className="acct-address-card__head">
-                            <span className="acct-address-label">{addr.label || "Address"}</span>
-                            {addr.isDefault && <span className="acct-default-badge">Default</span>}
-                          </div>
-                          <strong>{addr.fullName}</strong>
-                          <p>
-                            {addr.address}
-                            {addr.landmark ? `, ${addr.landmark}` : ""}
-                            <br />
-                            {addr.city}, {addr.state} — {addr.pincode}
-                            <br />
-                            Mobile: {addr.mobile}
-                          </p>
-                          <div className="acct-address-card__actions">
-                            <button type="button" onClick={() => openEditAddressForm(addr)}>Edit</button>
-                            {!addr.isDefault && (
-                              <button type="button" onClick={() => setDefaultAddress(addr.id)}>Set Default</button>
-                            )}
-                            <button type="button" className="is-danger" onClick={() => deleteAddress(addr.id)}>Delete</button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 6. MY WISHLIST */}
-              {activeTab === "wishlist" && (
-                <div className="acct-section">
-                  <div className="acct-section-head acct-section-head--row">
-                    <div>
-                      <h1>My Wishlist ({wishlistCount})</h1>
-                      <p>Items saved from across Mitra Shop.</p>
-                    </div>
-                    <a href="/wishlist" className="shop-button shop-button--outline">
-                      Open Full Wishlist Page
-                    </a>
-                  </div>
-
-                  {wishlist.length === 0 ? (
-                    <div className="acct-card acct-empty-inline">
-                      <p>Your wishlist is empty. Save products you want to build with later.</p>
-                      <a href="/landing-page-two#products" className="shop-button shop-button--primary">
-                        Browse Products
-                      </a>
-                    </div>
-                  ) : (
-                    <div className="acct-wishlist-grid">
-                      {wishlist.map((product) => (
-                        <article key={product.id} className="acct-card acct-wish-card">
-                          <a href={`/product/${product.id}`} className="acct-wish-card__img">
-                            <img src={imageUrl(product.image, 360)} alt={product.name} />
-                          </a>
-                          <div className="acct-wish-card__body">
-                            <span className="acct-item-cat">{product.category}</span>
-                            <h3><a href={`/product/${product.id}`}>{product.name}</a></h3>
-                            <strong className="acct-wish-price">{money(product.price)}</strong>
-                            <div className="acct-wish-card__actions">
-                              <button
-                                type="button"
-                                className="shop-button shop-button--primary acct-btn-sm"
-                                onClick={() => moveToCart(product)}
-                              >
-                                Move to Cart
-                              </button>
-                              <button
-                                type="button"
-                                className="acct-link-btn is-danger"
-                                onClick={() => removeFromWishlist(product.id)}
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 7. MY CART */}
-              {activeTab === "cart" && (
-                <div className="acct-section">
-                  <div className="acct-section-head acct-section-head--row">
-                    <div>
-                      <h1>My Cart ({cartCount})</h1>
-                      <p>Live cart synced with Mitra Shop.</p>
-                    </div>
-                    {cart.length > 0 && (
-                      <a href="/checkout" className="shop-button shop-button--primary">
-                        Proceed to Checkout • {money(cartSubtotal)}
-                      </a>
-                    )}
-                  </div>
-
-                  {cart.length === 0 ? (
-                    <div className="acct-card acct-empty-inline">
-                      <p>Your cart is currently empty.</p>
-                      <a href="/landing-page-two#products" className="shop-button shop-button--primary">
-                        Shop Components
-                      </a>
-                    </div>
-                  ) : (
-                    <div className="acct-card">
-                      <div className="acct-cart-list">
-                        {cart.map(({ product, quantity }) => (
-                          <div key={product.id} className="acct-cart-row">
-                            <img src={imageUrl(product.image, 160)} alt={product.name} />
-                            <div className="acct-cart-row__info">
-                              <span className="acct-item-cat">{product.category}</span>
-                              <a href={`/product/${product.id}`}>{product.name}</a>
-                              <div className="acct-cart-row__controls">
-                                <div className="shop-quantity">
-                                  <button
-                                    type="button"
-                                    aria-label="Decrease quantity"
-                                    disabled={quantity <= 1}
-                                    onClick={() => setQuantity(product.id, quantity - 1)}
-                                  >
-                                    −
-                                  </button>
-                                  <span>{quantity}</span>
-                                  <button
-                                    type="button"
-                                    aria-label="Increase quantity"
-                                    onClick={() => setQuantity(product.id, quantity + 1)}
-                                  >
-                                    +
-                                  </button>
-                                </div>
-                                <button type="button" className="acct-link-btn" onClick={() => moveToWishlist(product)}>
-                                  Save for later
-                                </button>
-                                <button type="button" className="acct-link-btn is-danger" onClick={() => removeFromCart(product.id)}>
-                                  Remove
-                                </button>
-                              </div>
-                            </div>
-                            <strong className="acct-cart-row__total">{money(product.price * quantity)}</strong>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="acct-cart-footer">
-                        <div>
-                          <span>Estimated Subtotal</span>
-                          <strong>{money(cartSubtotal)}</strong>
-                        </div>
-                        <a href="/checkout" className="shop-button shop-button--primary">
-                          Continue to Checkout →
-                        </a>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 8. SAVED PAYMENT METHODS */}
-              {activeTab === "payments" && (
-                <div className="acct-section">
-                  <div className="acct-section-head acct-section-head--row">
-                    <div>
-                      <h1>Saved Payment Methods</h1>
-                      <p>Displayed securely with masked tokens. Raw card numbers and CVVs are never stored.</p>
-                    </div>
-                    <button type="button" className="shop-button shop-button--primary" onClick={() => setPayFormOpen((v) => !v)}>
-                      {payFormOpen ? "Close Form" : "+ Add Payment Method"}
-                    </button>
-                  </div>
-
-                  {payMsg.text && <div className={`auth-alert auth-alert--${payMsg.type}`}>{payMsg.text}</div>}
-
-                  {payFormOpen && (
-                    <div className="acct-card">
-                      <div className="acct-pay-switch">
-                        <button
-                          type="button"
-                          className={payType === "upi" ? "is-active" : ""}
-                          onClick={() => setPayType("upi")}
-                        >
-                          UPI ID
-                        </button>
-                        <button
-                          type="button"
-                          className={payType === "card" ? "is-active" : ""}
-                          onClick={() => setPayType("card")}
-                        >
-                          Tokenized Card (Demo)
-                        </button>
-                      </div>
-                      <form className="acct-form" onSubmit={handleAddPayment}>
-                        {payType === "upi" ? (
-                          <div className="acct-form-grid">
-                            <div className="auth-field">
-                              <label htmlFor="pay-upi">UPI Handle</label>
-                              <input
-                                id="pay-upi"
-                                type="text"
-                                value={upiHandle}
-                                onChange={(e) => setUpiHandle(e.target.value)}
-                                placeholder="username@okaxis"
-                              />
-                            </div>
-                            <div className="auth-field">
-                              <label htmlFor="pay-upi-label">Nickname (Optional)</label>
-                              <input
-                                id="pay-upi-label"
-                                type="text"
-                                value={upiLabel}
-                                onChange={(e) => setUpiLabel(e.target.value)}
-                                placeholder="Google Pay / PhonePe"
-                              />
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="acct-form-grid">
-                            <div className="auth-field">
-                              <label htmlFor="pay-holder">Cardholder Name</label>
-                              <input
-                                id="pay-holder"
-                                type="text"
-                                value={cardHolder}
-                                onChange={(e) => setCardHolder(e.target.value)}
-                                placeholder="Name on card"
-                              />
-                            </div>
-                            <div className="auth-field">
-                              <label htmlFor="pay-num">Card Number (only last 4 stored)</label>
-                              <input
-                                id="pay-num"
-                                type="text"
-                                value={cardNumber}
-                                onChange={(e) => setCardNumber(e.target.value)}
-                                placeholder="4111 •••• •••• 4242"
-                              />
-                            </div>
-                            <div className="auth-field">
-                              <label htmlFor="pay-exp">Expiry (MM/YY)</label>
-                              <input
-                                id="pay-exp"
-                                type="text"
-                                maxLength={5}
-                                value={cardExpiry}
-                                onChange={(e) => setCardExpiry(e.target.value)}
-                                placeholder="08/28"
-                              />
-                            </div>
-                          </div>
-                        )}
-                        <div className="acct-form-actions">
-                          <button type="submit" className="shop-button shop-button--primary">
-                            Save Securely
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  )}
-
-                  {paymentMethods.length === 0 ? (
-                    <div className="acct-card acct-empty-inline">
-                      <p>No saved payment methods yet.</p>
-                    </div>
-                  ) : (
-                    <div className="acct-payment-grid">
-                      {paymentMethods.map((pm) => (
-                        <article key={pm.id} className={`acct-card acct-payment-card ${pm.isDefault ? "is-default" : ""}`}>
-                          <div className="acct-address-card__head">
-                            <span className="acct-address-label">
-                              {pm.type === "upi" ? "UPI" : pm.brand}
-                            </span>
-                            {pm.isDefault && <span className="acct-default-badge">Default</span>}
-                          </div>
-                          {pm.type === "upi" ? (
-                            <>
-                              <strong>{pm.upiHandle}</strong>
-                              <p>{pm.label || "UPI Handle"}</p>
-                            </>
-                          ) : (
-                            <>
-                              <strong>{pm.brand} •••• {pm.last4}</strong>
-                              <p>{pm.holderName} • Expires {pm.expiry}</p>
-                            </>
-                          )}
-                          <div className="acct-address-card__actions">
-                            {!pm.isDefault && (
-                              <button type="button" onClick={() => setDefaultPaymentMethod(pm.id)}>Set Default</button>
-                            )}
-                            <button type="button" className="is-danger" onClick={() => deletePaymentMethod(pm.id)}>Remove</button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 9. NOTIFICATIONS */}
-              {activeTab === "notifications" && (
-                <div className="acct-section">
-                  <div className="acct-section-head acct-section-head--row">
-                    <div>
-                      <h1>Notifications</h1>
-                      <p>Order updates, dispatch alerts, and account messages.</p>
-                    </div>
-                    {unreadNotificationsCount > 0 && (
-                      <button type="button" className="shop-button shop-button--outline" onClick={markAllNotificationsRead}>
-                        Mark All as Read
-                      </button>
-                    )}
-                  </div>
-
-                  {notifications.length === 0 ? (
-                    <div className="acct-card acct-empty-inline">
-                      <p>You have no notifications right now.</p>
-                    </div>
-                  ) : (
-                    <div className="acct-notif-list">
-                      {notifications.map((n) => (
-                        <article key={n.id} className={`acct-card acct-notif-item ${!n.read ? "is-unread" : ""}`}>
-                          <div className="acct-notif-item__body">
-                            <div className="acct-notif-item__head">
-                              <strong>{n.title}</strong>
-                              <small>{formatDate(n.date)}</small>
-                            </div>
-                            <p>{n.message}</p>
-                          </div>
-                          {!n.read && (
-                            <button
-                              type="button"
-                              className="shop-button shop-button--small"
-                              onClick={() => markNotificationRead(n.id)}
-                            >
-                              Mark Read
-                            </button>
-                          )}
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 10. HELP & SUPPORT / RETURN & REFUND */}
-              {activeTab === "support" && (
-                <div className="acct-section">
-                  <div className="acct-section-head">
-                    <h1>Help &amp; Support / Returns</h1>
-                    <p>Raise a return, refund, or technical support request for your orders.</p>
-                  </div>
-
-                  <div className="acct-card">
-                    <h2>Submit a Request</h2>
-                    {supportMsg.text && <div className={`auth-alert auth-alert--${supportMsg.type}`}>{supportMsg.text}</div>}
-                    <form className="acct-form" onSubmit={handleSupportSubmit}>
-                      <div className="acct-form-grid">
-                        <div className="auth-field">
-                          <label htmlFor="sup-type">Request Type</label>
-                          <select
-                            id="sup-type"
-                            value={supportType}
-                            onChange={(e) => setSupportType(e.target.value)}
-                          >
-                            <option value="Return Request">Return Request</option>
-                            <option value="Refund Request">Refund Request</option>
-                            <option value="Support">General / Technical Support</option>
-                          </select>
-                        </div>
-                        <div className="auth-field">
-                          <label htmlFor="sup-order">Related Order (Optional)</label>
-                          <select
-                            id="sup-order"
-                            value={supportOrderId}
-                            onChange={(e) => setSupportOrderId(e.target.value)}
-                          >
-                            <option value="">General Inquiry</option>
-                            {orders.map((o) => (
-                              <option key={o.orderId} value={o.orderId}>
-                                #{o.orderId} ({money(o.pricing?.grandTotal)})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="auth-field acct-span-2">
-                          <label htmlFor="sup-subject">Subject</label>
-                          <input
-                            id="sup-subject"
-                            type="text"
-                            value={supportSubject}
-                            onChange={(e) => setSupportSubject(e.target.value)}
-                            placeholder="Brief summary of your issue or return"
-                          />
-                        </div>
-                        <div className="auth-field acct-span-2">
-                          <label htmlFor="sup-reason">Details</label>
-                          <textarea
-                            id="sup-reason"
-                            rows={3}
-                            value={supportReason}
-                            onChange={(e) => setSupportReason(e.target.value)}
-                            placeholder="Describe the item condition, refund reason, or question..."
-                          />
-                        </div>
-                      </div>
-                      <div className="acct-form-actions">
-                        <button type="submit" className="shop-button shop-button--primary">
-                          Submit Request
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-
-                  <div className="acct-card">
-                    <h2>Your Requests ({supportRequests.length})</h2>
-                    {supportRequests.length === 0 ? (
-                      <p className="acct-muted">No support or return requests submitted yet.</p>
-                    ) : (
-                      <div className="acct-orders-list">
-                        {supportRequests.map((req) => (
-                          <article key={req.id} className="acct-order-row">
-                            <div>
-                              <div className="acct-order-id">
-                                <strong>{req.id}</strong>
-                                <span className="acct-address-label">{req.type}</span>
-                                <span className="acct-status-badge">{req.status}</span>
-                              </div>
-                              <p className="acct-support-subject">{req.subject}</p>
-                              <p className="acct-order-meta">
-                                Order: {req.orderId} • {formatDate(req.createdAt)}
-                              </p>
+                            <div className="account-order-bottom">
+                              <div className="account-payment"><span>Payment method</span><strong>{payment}</strong></div>
+                              <div className="account-delivery"><span>Delivery address</span><AddressDetails address={shippingWithLocation} /></div>
                             </div>
                           </article>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  ) : <section className="account-card account-empty"><h2>No matching orders</h2><p>Try changing the status or delivery address filters.</p></section>}
                 </div>
               )}
 
-              {/* 11. CHANGE PASSWORD & LOGOUT */}
-              {activeTab === "security" && (
-                <div className="acct-section">
-                  <div className="acct-section-head">
-                    <h1>Change Password &amp; Session</h1>
-                    <p>Update your demo account password or sign out of this device.</p>
-                  </div>
-
-                  <div className="acct-card">
-                    <h2>Update Password</h2>
-                    {pwMsg.text && <div className={`auth-alert auth-alert--${pwMsg.type}`}>{pwMsg.text}</div>}
-                    <form className="acct-form" onSubmit={handlePasswordChange}>
-                      <div className="acct-form-grid">
-                        <div className="auth-field">
-                          <label htmlFor="pw-current">Current Password</label>
-                          <input
-                            id="pw-current"
-                            type={showPwFields ? "text" : "password"}
-                            value={currentPw}
-                            onChange={(e) => setCurrentPw(e.target.value)}
-                          />
-                        </div>
-                        <div className="auth-field">
-                          <label htmlFor="pw-new">New Password</label>
-                          <input
-                            id="pw-new"
-                            type={showPwFields ? "text" : "password"}
-                            value={newPw}
-                            onChange={(e) => setNewPw(e.target.value)}
-                          />
-                        </div>
-                        <div className="auth-field">
-                          <label htmlFor="pw-confirm">Confirm New Password</label>
-                          <input
-                            id="pw-confirm"
-                            type={showPwFields ? "text" : "password"}
-                            value={confirmNewPw}
-                            onChange={(e) => setConfirmNewPw(e.target.value)}
-                          />
-                        </div>
+              {activeTab === "addresses" && (
+                <div className="account-section">
+                  <header className="account-page-heading">
+                    <div><h1>Addresses and Location</h1><p>Manage saved delivery addresses and map locations.</p></div>
+                    {!addressDraft && <button type="button" className="account-button" aria-label="Add a new address" onClick={() => startAddressForm()}>+ Add address</button>}
+                  </header>
+                  {addressDraft && (
+                    <form className="account-card account-address-form" onSubmit={saveAddress} noValidate>
+                      <div className="account-card-heading"><div><h2>{editingAddressId ? "Edit address" : "Add address"}</h2><p>Fields marked with * are required.</p></div></div>
+                      <div className="account-form-grid">
+                        <label className="account-field"><span>Label *</span><select value={addressDraft.label} onChange={(event) => setAddressDraft({ ...addressDraft, label: event.target.value })}><option>Home</option><option>Work</option><option>Other</option></select></label>
+                        <FormField label="Full name *" value={addressDraft.fullName} onChange={(event) => setAddressDraft({ ...addressDraft, fullName: event.target.value })} error={addressErrors.fullName} autoComplete="name" />
+                        <FormField label="Phone *" value={addressDraft.mobile} onChange={(event) => setAddressDraft({ ...addressDraft, mobile: event.target.value.replace(/\D/g, "").slice(0, 10) })} error={addressErrors.mobile} type="tel" inputMode="numeric" maxLength={10} autoComplete="tel" />
+                        <FormField label="House / street *" value={addressDraft.address} onChange={(event) => setAddressDraft({ ...addressDraft, address: event.target.value })} error={addressErrors.address} autoComplete="street-address" />
+                        <FormField label="Area" value={addressDraft.landmark} onChange={(event) => setAddressDraft({ ...addressDraft, landmark: event.target.value })} autoComplete="address-level3" />
+                        <FormField label="City *" value={addressDraft.city} onChange={(event) => setAddressDraft({ ...addressDraft, city: event.target.value })} error={addressErrors.city} autoComplete="address-level2" />
+                        <FormField label="State *" value={addressDraft.state} onChange={(event) => setAddressDraft({ ...addressDraft, state: event.target.value })} error={addressErrors.state} autoComplete="address-level1" />
+                        <FormField label="Pincode *" value={addressDraft.pincode} onChange={(event) => setAddressDraft({ ...addressDraft, pincode: event.target.value.replace(/\D/g, "").slice(0, 6) })} error={addressErrors.pincode} inputMode="numeric" maxLength={6} autoComplete="postal-code" />
+                        <FormField label="Latitude (optional)" value={addressDraft.lat} onChange={(event) => setAddressDraft({ ...addressDraft, lat: event.target.value })} type="number" step="any" />
+                        <FormField label="Longitude (optional)" value={addressDraft.lng} onChange={(event) => setAddressDraft({ ...addressDraft, lng: event.target.value })} type="number" step="any" />
                       </div>
-                      <label className="auth-checkbox">
-                        <input
-                          type="checkbox"
-                          checked={showPwFields}
-                          onChange={(e) => setShowPwFields(e.target.checked)}
-                        />
-                        <span>Show passwords</span>
-                      </label>
-                      <div className="acct-form-actions">
-                        <button type="submit" className="shop-button shop-button--primary">
-                          Update Password
+                      {addressErrors.coordinates && <p className="account-field-error">{addressErrors.coordinates}</p>}
+                      <div className="account-location-tools">
+                        <button type="button" className="account-button account-button-secondary" aria-label="Use my current location" disabled={locationLoading} onClick={useCurrentLocation}>
+                          {locationLoading ? "Finding your location…" : "Use my current location"}
                         </button>
+                        <span>Location access is requested only when you choose this option.</span>
+                      </div>
+                      {locationError && <p className="account-location-error" role="alert">{locationError}</p>}
+                      {addressDraft.lat && addressDraft.lng && hasCoordinates(addressDraft) && <LocationMap address={addressDraft} />}
+                      <div className="account-form-actions">
+                        <button type="submit" className="account-button" aria-label={editingAddressId ? "Save address changes" : "Save new address"}>Save address</button>
+                        <button type="button" className="account-button account-button-ghost" aria-label="Cancel address editing" onClick={() => { setAddressDraft(null); setEditingAddressId(null); }}>Cancel</button>
                       </div>
                     </form>
-                  </div>
-
-                  <div className="acct-card acct-logout-card">
-                    <div>
-                      <h2>Sign Out of Mitra Shop</h2>
-                      <p>Ends your current demo session on this browser. Your saved cart and demo data remain stored locally.</p>
+                  )}
+                  {addresses.length ? (
+                    <div className="account-address-list">
+                      {addresses.map((address) => (
+                        <article className="account-card account-saved-address" key={address.id}>
+                          <div className="account-saved-address-heading"><div><span className="account-address-label">{address.label || "Address"}</span>{address.isDefault && <span className="account-default-badge">Default</span>}</div></div>
+                          <AddressDetails address={address} />
+                          <div className="account-address-actions">
+                            <button type="button" className="account-button account-button-secondary" aria-label={`Edit ${address.label || "saved"} address`} onClick={() => startAddressForm(address)}>Edit</button>
+                            {!address.isDefault && <button type="button" className="account-button account-button-secondary" aria-label={`Set ${address.label || "saved"} address as default`} onClick={() => setDefaultAddress(address.id)}>Set as default</button>}
+                            <button type="button" className="account-button account-button-danger" aria-label={`Delete ${address.label || "saved"} address`} onClick={() => deleteAddress(address.id)}>Delete</button>
+                          </div>
+                        </article>
+                      ))}
                     </div>
-                    <button type="button" className="shop-button shop-button--outline acct-logout-btn" onClick={handleLogout}>
-                      Logout Now
-                    </button>
-                  </div>
+                  ) : !addressDraft && <section className="account-card account-empty"><h2>No saved addresses</h2><p>Add a delivery address or use your current location.</p><button type="button" className="account-button" aria-label="Add your first address" onClick={() => startAddressForm()}>Add address</button></section>}
+                </div>
+              )}
+
+              {activeTab === "profile" && (
+                <div className="account-section">
+                  <header className="account-page-heading"><div><h1>Profile</h1><p>Keep your account contact details up to date.</p></div></header>
+                  <form className="account-card account-address-form" onSubmit={saveProfile}>
+                    <div className="account-form-grid">
+                      <FormField label="Full name" value={profileName} onChange={(event) => setProfileName(event.target.value)} autoComplete="name" />
+                      <label className="account-field"><span>Email (read-only)</span><input type="email" value={user.email} readOnly aria-readonly="true" /></label>
+                      <FormField label="Phone" value={profilePhone} onChange={(event) => setProfilePhone(event.target.value.replace(/\D/g, "").slice(0, 10))} type="tel" inputMode="numeric" maxLength={10} autoComplete="tel" />
+                    </div>
+                    {profileMessage && <p className="account-form-message" role="status">{profileMessage}</p>}
+                    <div className="account-form-actions"><button type="submit" className="account-button" aria-label="Save profile changes">Save changes</button></div>
+                  </form>
+                  <form className="account-card account-address-form" onSubmit={savePassword}>
+                    <div className="account-card-heading"><div><h2>Change password</h2><p>Your account supports password updates.</p></div></div>
+                    <div className="account-form-grid">
+                      <FormField label="Current password" type="password" value={passwordDraft.current} onChange={(event) => setPasswordDraft({ ...passwordDraft, current: event.target.value })} autoComplete="current-password" />
+                      <FormField label="New password" type="password" value={passwordDraft.next} onChange={(event) => setPasswordDraft({ ...passwordDraft, next: event.target.value })} autoComplete="new-password" />
+                      <FormField label="Confirm new password" type="password" value={passwordDraft.confirm} onChange={(event) => setPasswordDraft({ ...passwordDraft, confirm: event.target.value })} autoComplete="new-password" />
+                    </div>
+                    {passwordMessage && <p className="account-form-message" role="status">{passwordMessage}</p>}
+                    <div className="account-form-actions"><button type="submit" className="account-button" aria-label="Update account password">Update password</button></div>
+                  </form>
                 </div>
               )}
             </section>
@@ -1574,6 +573,173 @@ export default function CustomerDashboard() {
         </div>
       </main>
       <Footer />
+      <AccountStyles />
     </div>
+  );
+}
+
+function EmptyOrders() {
+  return (
+    <div className="account-empty">
+      <span className="account-empty-icon" aria-hidden="true">□</span>
+      <h2>No orders yet</h2>
+      <p>Your orders will appear here after you complete checkout.</p>
+      <a className="account-button" href="/landing-page-two#products">Start shopping</a>
+    </div>
+  );
+}
+
+function AccountStyles() {
+  return (
+    <style jsx global>{`
+      .account-dashboard { --account-purple: #5b21b6; --account-ink: #211a31; color: var(--account-ink); }
+      .account-main { flex: 1; padding: 36px 0 72px; background: #f8f6ff; }
+      .account-wrap { width: min(1366px, calc(100% - 64px)); margin: 0 auto; }
+      .account-layout { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 24px; align-items: start; }
+      .account-sidebar, .account-card { background: #fff; border: 1px solid #e8e2f2; border-radius: 12px; }
+      .account-sidebar { padding: 18px; position: sticky; top: 96px; }
+      .account-identity { display: flex; align-items: center; gap: 12px; padding: 4px 2px 18px; border-bottom: 1px solid #eee9f5; }
+      .account-avatar { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; background: linear-gradient(135deg,#7c3aed,#4c1d95); }
+      .account-identity div { min-width: 0; display: grid; gap: 2px; }
+      .account-identity strong, .account-identity span:not(.account-avatar) { overflow-wrap: anywhere; }
+      .account-identity span:not(.account-avatar) { color: #70677f; font-size: 12px; }
+      .account-sidebar-tabs { display: grid; gap: 5px; padding: 16px 0; }
+      .account-tab { flex: 0 0 auto; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: #504660; text-align: left; cursor: pointer; font-weight: 600; }
+      .account-tab:hover, .account-tab.is-active { color: #4c1d95; background: #f2ebff; }
+      .account-secondary-nav { display: grid; gap: 5px; border-top: 1px solid #eee9f5; padding-top: 12px; }
+      .account-secondary-nav a, .account-logout { padding: 9px 12px; border: 0; border-radius: 8px; background: none; text-align: left; font: inherit; color: #504660; cursor: pointer; }
+      .account-secondary-nav a:hover, .account-logout:hover { color: #4c1d95; background: #f8f5ff; }
+      .account-content { min-width: 0; }
+      .account-section { display: grid; gap: 20px; min-width: 0; }
+      .account-welcome { padding: 28px; border-radius: 12px; color: white; background: linear-gradient(120deg,#5b21b6,#7c3aed); }
+      .account-eyebrow { color: #8d68c6; font-size: 11px; font-weight: 800; letter-spacing: .12em; }
+      .account-welcome .account-eyebrow { color: #e3d5ff; }
+      .account-welcome h1, .account-page-heading h1 { margin: 5px 0 4px; font-size: clamp(24px, 3vw, 32px); line-height: 1.2; }
+      .account-welcome p, .account-page-heading p { margin: 0; color: #ede5fa; }
+      .account-page-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+      .account-page-heading p { color: #70677f; margin-top: 5px; }
+      .account-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+      .account-stat { padding: 18px; display: grid; gap: 6px; }
+      .account-stat span, .account-recent-row span, .account-order-heading span:not(.account-eyebrow), .account-payment span, .account-delivery > span { color: #746b81; font-size: 13px; }
+      .account-stat strong { color: #4c1d95; font-size: 27px; }
+      .account-card { padding: 20px; min-width: 0; }
+      .account-card-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+      .account-card-heading h2, .account-order-heading h2, .account-empty h2 { margin: 0; font-size: 18px; }
+      .account-card-heading p { color: #746b81; margin: 3px 0 0; font-size: 13px; }
+      .account-text-link { color: #5b21b6; font-weight: 700; border: 0; background: none; cursor: pointer; font: inherit; white-space: nowrap; }
+      .account-text-link:hover { color: #3b0764; text-decoration: underline; }
+      .account-recent-list { display: grid; }
+      .account-recent-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid #f0edf5; }
+      .account-recent-row > div { display: grid; gap: 5px; }
+      .account-recent-row strong { overflow-wrap: anywhere; }
+      .account-recent-total { justify-items: end; }
+      .account-status { display: inline-flex; align-items: center; width: fit-content; padding: 4px 9px; border-radius: 999px; background: #f2ebff; color: #5b21b6; font-size: 12px; font-weight: 700; white-space: nowrap; }
+      .status-delivered { color: #17653c; background: #e8f7ed; }
+      .status-cancelled { color: #a32626; background: #fff0f0; }
+      .status-shipped, .status-out-for-delivery { color: #8a4c00; background: #fff4df; }
+      .account-default-address { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
+      .account-address-details { min-width: 0; display: grid; justify-items: start; gap: 6px; }
+      .account-address-details p { margin: 0; overflow-wrap: anywhere; }
+      .account-coordinates { color: #746b81; font-size: 12px; }
+      .account-map { width: min(100%, 440px); height: 190px; border: 1px solid #e8e2f2; border-radius: 9px; }
+      .account-button { display: inline-flex; justify-content: center; align-items: center; min-height: 42px; padding: 10px 15px; border: 1px solid #5b21b6; border-radius: 8px; background: #5b21b6; color: #fff; font: inherit; font-weight: 700; text-align: center; cursor: pointer; }
+      .account-button:hover:not(:disabled) { background: #4c1d95; }
+      .account-button:disabled { opacity: .65; cursor: wait; }
+      .account-button-secondary { background: white; color: #5b21b6; }
+      .account-button-secondary:hover:not(:disabled) { background: #f6f1ff; }
+      .account-button-ghost { background: transparent; color: #514762; border-color: #ddd5e8; }
+      .account-button-danger { background: #fff; color: #b42318; border-color: #f0c5c2; }
+      .account-button-danger:hover:not(:disabled) { background: #fff4f3; }
+      .account-filters { display: flex; flex-wrap: wrap; gap: 12px; }
+      .account-filters label { display: grid; gap: 5px; min-width: 210px; color: #514762; font-size: 13px; font-weight: 600; }
+      .account-filters select, .account-field input, .account-field select { width: 100%; min-width: 0; min-height: 42px; padding: 9px 11px; border: 1px solid #dcd5e7; border-radius: 8px; color: #211a31; background: #fff; }
+      .account-order-list, .account-address-list { display: grid; gap: 16px; min-width: 0; }
+      .account-order { display: grid; gap: 18px; }
+      .account-order-heading { display: flex; justify-content: space-between; gap: 15px; padding-bottom: 15px; border-bottom: 1px solid #eee9f5; }
+      .account-order-heading > div:first-child { min-width: 0; display: grid; justify-items: start; gap: 4px; }
+      .account-order-price { display: grid; align-content: start; justify-items: end; gap: 8px; }
+      .account-order-price strong { font-size: 18px; }
+      .account-timeline { display: flex; justify-content: space-between; gap: 7px; list-style: none; padding: 0; margin: 0; }
+      .account-timeline li { position: relative; z-index: 0; display: grid; justify-items: center; gap: 7px; flex: 1; color: #8b8495; font-size: 11px; text-align: center; }
+      .account-timeline li:not(:last-child)::after { content: ""; height: 2px; background: #e5dfed; position: absolute; z-index: -1; top: 13px; left: calc(50% + 15px); right: calc(-50% + 15px); }
+      .account-timeline li.is-complete:not(:last-child)::after { background: #8b5bd1; }
+      .account-timeline li.is-complete { color: #4c1d95; }
+      .account-timeline-dot { width: 27px; height: 27px; display: grid; place-items: center; border: 2px solid #ded8e8; border-radius: 50%; background: #fff; font-size: 11px; }
+      .account-timeline .is-complete .account-timeline-dot { border-color: #6d35bd; background: #6d35bd; color: white; }
+      .account-timeline .account-cancelled-step { flex: 0 0 auto; color: #a32626; font-weight: 700; }
+      .account-order-items { display: grid; gap: 9px; }
+      .account-order-item { display: grid; grid-template-columns: 45px minmax(0,1fr) auto auto; align-items: center; gap: 10px; min-width: 0; }
+      .account-order-item img, .account-product-placeholder { width: 45px; height: 45px; border-radius: 7px; object-fit: cover; background: #f2ebff; }
+      .account-product-placeholder { display: grid; place-items: center; color: #5b21b6; font-weight: 800; }
+      .account-item-name { overflow-wrap: anywhere; }
+      .account-order-item > span:not(.account-item-name) { color: #746b81; font-size: 13px; }
+      .account-order-bottom { display: grid; grid-template-columns: minmax(140px,.7fr) minmax(0,1.3fr); gap: 18px; border-top: 1px solid #eee9f5; padding-top: 16px; }
+      .account-payment, .account-delivery { display: grid; align-content: start; justify-items: start; gap: 8px; min-width: 0; }
+      .account-address-label, .account-default-badge { display: inline-flex; padding: 4px 9px; border-radius: 999px; background: #f2ebff; color: #5b21b6; font-size: 12px; font-weight: 700; }
+      .account-default-badge { margin-left: 7px; color: #17653c; background: #e8f7ed; }
+      .account-address-form { display: grid; gap: 16px; }
+      .account-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+      .account-field { display: grid; align-content: start; gap: 6px; min-width: 0; color: #514762; font-size: 13px; font-weight: 600; }
+      .account-field input[readonly] { background: #f8f6fb; color: #70677f; }
+      .account-field-error, .account-location-error { color: #b42318; font-size: 12px; }
+      .account-field input[aria-invalid="true"] { border-color: #c33b35; }
+      .account-location-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+      .account-location-tools > span { color: #746b81; font-size: 12px; }
+      .account-form-actions, .account-address-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+      .account-saved-address { display: grid; gap: 14px; }
+      .account-saved-address-heading > div { display: flex; align-items: center; }
+      .account-address-actions { border-top: 1px solid #eee9f5; padding-top: 14px; }
+      .account-empty { display: grid; justify-items: center; gap: 9px; padding: 26px 18px; text-align: center; }
+      .account-empty h2, .account-empty p { margin: 0; }
+      .account-empty p { color: #746b81; }
+      .account-empty-icon { display: grid; place-items: center; width: 42px; height: 42px; color: #5b21b6; background: #f2ebff; border-radius: 50%; }
+      .account-form-message { color: #4c1d95; margin: 0; }
+      .account-mobile-tabs { display: none; }
+      .account-guard { min-height: 190px; display: grid; justify-items: center; align-content: center; text-align: center; }
+      .account-guard h1 { font-size: 20px; margin: 12px 0 3px; }
+      .account-guard p { color: #746b81; margin: 0; }
+      .account-spinner { width: 27px; height: 27px; border: 3px solid #e7dcf8; border-top-color: #5b21b6; border-radius: 50%; animation: account-spin .8s linear infinite; }
+      @keyframes account-spin { to { transform: rotate(360deg); } }
+      .account-dashboard button:focus-visible, .account-dashboard a:focus-visible, .account-dashboard input:focus-visible, .account-dashboard select:focus-visible { outline: 3px solid #b69be3; outline-offset: 3px; }
+      @media (max-width: 900px) {
+        .account-wrap { width: min(100% - 40px, 720px); }
+        .account-layout { grid-template-columns: 1fr; }
+        .account-sidebar { display: none; }
+        .account-mobile-tabs { display: flex; gap: 5px; overflow-x: auto; overscroll-behavior-x: contain; margin-bottom: 15px; padding: 5px 1px 9px; scrollbar-width: thin; }
+        .account-mobile-tabs .account-tab { border: 1px solid #e8e2f2; background: white; }
+        .account-mobile-tabs .account-tab.is-active { background: #f2ebff; border-color: #d7c6f2; }
+      }
+      @media (max-width: 560px) {
+        .account-main { padding: 22px 0 44px; }
+        .account-wrap { width: calc(100% - 32px); }
+        .account-section { gap: 14px; }
+        .account-welcome, .account-card { padding: 17px; }
+        .account-stats { gap: 8px; }
+        .account-stat { padding: 12px 10px; }
+        .account-stat span { font-size: 11px; }
+        .account-stat strong { font-size: 22px; }
+        .account-page-heading { align-items: flex-start; flex-direction: column; }
+        .account-filters, .account-filters label { width: 100%; }
+        .account-order { padding: 15px; }
+        .account-order-bottom { grid-template-columns: 1fr; }
+        .account-form-grid { grid-template-columns: minmax(0,1fr); }
+        .account-default-address { flex-direction: column; }
+        .account-timeline { gap: 2px; }
+        .account-timeline li { font-size: 9px; }
+        .account-timeline li:not(:last-child)::after { left: calc(50% + 13px); right: calc(-50% + 13px); }
+        .account-order-item { grid-template-columns: 40px minmax(0,1fr) auto; gap: 8px; }
+        .account-order-item img, .account-product-placeholder { width: 40px; height: 40px; }
+        .account-order-item > span:not(.account-item-name) { grid-column: 2; }
+        .account-order-item > strong { grid-column: 3; grid-row: 1 / span 2; }
+        .account-map { height: 170px; }
+      }
+      @media (max-width: 390px) {
+        .account-wrap { width: calc(100% - 28px); }
+        .account-recent-row { align-items: flex-start; }
+        .account-order-heading { flex-wrap: wrap; }
+        .account-order-price { justify-items: start; }
+        .account-address-actions .account-button { flex: 1 1 auto; }
+      }
+    `}</style>
   );
 }
