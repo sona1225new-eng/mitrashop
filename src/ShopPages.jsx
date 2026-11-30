@@ -8,6 +8,8 @@ import { Footer, Header } from "./LandingPageTwo.jsx";
 import { products } from "./App.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { pdfCategories, findCategoryBySlug } from "./categoriesData.js";
+import CategoryLanding from "./CategoryLanding.jsx";
+import LeafCategoryListing from "./LeafCategoryListing.jsx";
 
 // Deduplicate products across all App categories
 const rawProducts = Object.values(products).flat();
@@ -38,8 +40,8 @@ function brandFor(product) {
   return "Mitra Tech";
 }
 
-function PageFrame({ children, categoryPage = false }) {
-  return <div className="shop-page-frame"><Header /><main className={`shop-main${categoryPage ? " shop-main--category" : ""}`}>{children}</main><Footer /></div>;
+function PageFrame({ children, categoryPage = false, categoryLanding = false }) {
+  return <div className="shop-page-frame"><Header /><main className={`shop-main${categoryPage ? " shop-main--category" : ""}${categoryLanding ? " shop-main--category-landing" : ""}`}>{children}</main><Footer /></div>;
 }
 
 function Breadcrumbs({ items }) {
@@ -319,18 +321,20 @@ function CategoryPage({ slug }) {
         ))}
         {ratingFloor > 0 && <button className="shop-rating-clear" type="button" onClick={() => setRatingFloor(0)}>Clear</button>}
       </fieldset>
-      <fieldset>
-        <legend>All Departments</legend>
-        <div className="shop-cat-sidebar-list">
-          {(departmentsExpanded ? pdfCategories : pdfCategories.slice(0, 5)).map((c) => (
-            <Link className={`shop-category-filter ${c.slug === category.slug ? "is-current" : ""}`} href={`/category/${c.slug}`} key={c.slug}>
-              <span>{c.name}</span>
-              <span className="shop-cat-filter-count">{c.productIds?.length || 0} ›</span>
-            </Link>
-          ))}
-        </div>
-        {pdfCategories.length > 5 && <button className="shop-departments-toggle" type="button" aria-expanded={departmentsExpanded} onClick={() => setDepartmentsExpanded((expanded) => !expanded)}>{departmentsExpanded ? "Show fewer" : "Show more"}</button>}
-      </fieldset>
+      {(activeSubcategory || category.subcategories?.length > 0) && (
+        <fieldset>
+          <legend>All Departments</legend>
+          <div className="shop-cat-sidebar-list">
+            {(departmentsExpanded ? pdfCategories : pdfCategories.slice(0, 5)).map((c) => (
+              <Link className={`shop-category-filter ${c.slug === category.slug ? "is-current" : ""}`} href={`/category/${c.slug}`} key={c.slug}>
+                <span>{c.name}</span>
+                <span className="shop-cat-filter-count">{c.productIds?.length || 0} ›</span>
+              </Link>
+            ))}
+          </div>
+          {pdfCategories.length > 5 && <button className="shop-departments-toggle" type="button" aria-expanded={departmentsExpanded} onClick={() => setDepartmentsExpanded((expanded) => !expanded)}>{departmentsExpanded ? "Show fewer" : "Show more"}</button>}
+        </fieldset>
+      )}
     </div>
   );
 
@@ -370,6 +374,95 @@ function CategoryPage({ slug }) {
       </div>
     </section>
   );
+
+  const categoryProductListing = (
+    <>
+      <div className="shop-category-toolbar">
+        <div>
+          <strong>{filtered.length}</strong> {filtered.length === 1 ? "product" : "products"} available
+        </div>
+        <div className="shop-category-controls">
+          <button className="shop-filter-toggle" type="button" aria-expanded={filterOpen} aria-controls="shop-filter-drawer" onClick={() => setFilterOpen(true)}>☷ Filters</button>
+          <label>
+            Sort by{" "}
+            <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="popular">Popularity</option>
+              <option value="low">Price: Low to High</option>
+              <option value="high">Price: High to Low</option>
+              <option value="new">Newest Arrivals</option>
+              <option value="rating">Customer Rating</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div className="shop-category-layout">
+        <aside className="shop-filter-sidebar">{filters}</aside>
+        <section className="shop-category-results" aria-label={`${pageTitle} products`}>
+          {productGrid}
+          {filtered.length > visibleCount && (
+            <button className="shop-button shop-button--outline shop-load-more" type="button" onClick={() => setVisibleCount((count) => count + 12)}>Load more products</button>
+          )}
+        </section>
+      </div>
+
+      {filterOpen && (
+        <div className="shop-drawer-backdrop" onClick={() => setFilterOpen(false)}>
+          <aside className="shop-filter-drawer" id="shop-filter-drawer" role="dialog" aria-modal="true" aria-label="Product filters" onClick={(e) => e.stopPropagation()}>
+            <button className="shop-drawer-close" type="button" onClick={() => setFilterOpen(false)} aria-label="Close filters">×</button>
+            {filters}
+            <button className="shop-button shop-button--primary shop-apply-filters" type="button" onClick={() => setFilterOpen(false)}>Show {filtered.length} products</button>
+          </aside>
+        </div>
+      )}
+    </>
+  );
+  const categoryLandingSubcategories = subcategoryItems.map((subcategory) => {
+    const product = allProducts.find((item) => subcategory.productIds?.includes(item.id) && item.image);
+    return {
+      name: subcategory.name,
+      slug: subcategory.slug,
+      image: subcategory.image || product?.image || null,
+    };
+  });
+
+  const isLeafListing = activeSubcategory
+    ? !activeSubcategory.subcategories?.length
+    : !category.subcategories?.length;
+
+  if (isLeafListing) {
+    return (
+      <LeafCategoryListing
+        category={category}
+        activeSubcategory={activeSubcategory}
+        parentSubcategory={parentSubcategory}
+        allProducts={allProducts}
+        brandFor={brandFor}
+      />
+    );
+  }
+
+  if (!activeSubcategory) {
+    return (
+      <>
+        <CategoryLanding
+          categoryName={category.name}
+          description={category.description}
+          subCategories={categoryLandingSubcategories}
+          breadcrumb={[
+            { name: "Home", href: "/landing-page-two" },
+            { name: "Shop", href: "/landing-page-two" },
+            { name: category.name },
+          ]}
+        />
+        {subcategoryItems.length === 0 && (
+          <div className="shop-container shop-category-page shop-category-landing-products">
+            {categoryProductListing}
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="shop-container shop-category-page">
@@ -429,45 +522,7 @@ function CategoryPage({ slug }) {
 
         {departmentGuide}
       </section>
-
-      <div className="shop-category-toolbar">
-        <div>
-          <strong>{filtered.length}</strong> {filtered.length === 1 ? "product" : "products"} available
-        </div>
-        <div className="shop-category-controls">
-          <button className="shop-filter-toggle" type="button" aria-expanded={filterOpen} aria-controls="shop-filter-drawer" onClick={() => setFilterOpen(true)}>☷ Filters</button>
-          <label>
-            Sort by{" "}
-            <select value={sort} onChange={(e) => setSort(e.target.value)}>
-              <option value="popular">Popularity</option>
-              <option value="low">Price: Low to High</option>
-              <option value="high">Price: High to Low</option>
-              <option value="new">Newest Arrivals</option>
-              <option value="rating">Customer Rating</option>
-            </select>
-          </label>
-        </div>
-      </div>
-
-      <div className="shop-category-layout">
-        <aside className="shop-filter-sidebar">{filters}</aside>
-        <section className="shop-category-results" aria-label={`${pageTitle} products`}>
-          {productGrid}
-          {filtered.length > visibleCount && (
-            <button className="shop-button shop-button--outline shop-load-more" type="button" onClick={() => setVisibleCount((count) => count + 12)}>Load more products</button>
-          )}
-        </section>
-      </div>
-
-      {filterOpen && (
-        <div className="shop-drawer-backdrop" onClick={() => setFilterOpen(false)}>
-          <aside className="shop-filter-drawer" id="shop-filter-drawer" role="dialog" aria-modal="true" aria-label="Product filters" onClick={(e) => e.stopPropagation()}>
-            <button className="shop-drawer-close" type="button" onClick={() => setFilterOpen(false)} aria-label="Close filters">×</button>
-            {filters}
-            <button className="shop-button shop-button--primary shop-apply-filters" type="button" onClick={() => setFilterOpen(false)}>Show {filtered.length} products</button>
-          </aside>
-        </div>
-      )}
+      {categoryProductListing}
     </div>
   );
 }
@@ -842,5 +897,7 @@ function ProductPage({ slug }) {
 export default function ShopPage({ type, slug }) {
   if (type === "product") return <PageFrame><ProductPage key={slug} slug={slug} /></PageFrame>;
   const isCategoryPage = type !== "cart" && type !== "wishlist";
-  return <PageFrame categoryPage={isCategoryPage}>{type === "cart" ? <CartPage /> : type === "wishlist" ? <WishlistPage /> : <CategoryPage key={slug} slug={slug} />}</PageFrame>;
+  const categoryMatch = type === "category" ? findCategoryBySlug(slug) : null;
+  const categoryLanding = type === "category" && !categoryMatch?.subcategory;
+  return <PageFrame categoryPage={isCategoryPage} categoryLanding={categoryLanding}>{type === "cart" ? <CartPage /> : type === "wishlist" ? <WishlistPage /> : <CategoryPage key={slug} slug={slug} />}</PageFrame>;
 }
