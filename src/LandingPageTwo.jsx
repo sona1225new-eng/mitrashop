@@ -179,7 +179,7 @@ function Icon({ name, size = 20 }) {
   return <span className={`l2-icon l2-icon--${name}`} style={{ "--icon-size": `${size}px` }} aria-hidden="true">{icons[name]}</span>;
 }
 
-function HeaderIcon({ name }) {
+function HeaderIcon({ name, className = "" }) {
   const paths = {
     search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.2 4.2" /></>,
     location: <><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z" /><circle cx="12" cy="10" r="2" /></>,
@@ -194,9 +194,9 @@ function HeaderIcon({ name }) {
     truck: <><path d="M3 6h11v11H3zM14 10h4l3 3v4h-7z" /><circle cx="7.5" cy="19" r="1.5" /><circle cx="17.5" cy="19" r="1.5" /></>,
     support: <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><path d="M4 13h3v6H6a2 2 0 0 1-2-2v-4ZM20 13h-3v6h1a2 2 0 0 0 2-2v-4ZM17 20c-1 1-2.5 1-4 1" /></>,
     package: <><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Z" /><path d="m3 7 9 4 9-4M12 11v10M7.5 5l9 4" /></>,
-    more: <><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></>,
+    more: <><circle cx="5" cy="12" r="1.4" fill="currentColor" /><circle cx="12" cy="12" r="1.4" fill="currentColor" /><circle cx="19" cy="12" r="1.4" fill="currentColor" /></>,
   };
-  return <svg className="l2-header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+  return <svg className={`l2-header-icon${className ? ` ${className}` : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 
 function Brand() {
@@ -218,6 +218,7 @@ export function Header() {
   const [expandedMobileCat, setExpandedMobileCat] = useState(null);
   const categoriesRef = useRef(null);
   const megaMenuRef = useRef(null);
+  const moreRef = useRef(null);
   const { cartCount, wishlistCount } = useShopStore();
 
   useEffect(() => {
@@ -225,14 +226,18 @@ export function Header() {
       if (megaMenuRef.current && !megaMenuRef.current.contains(event.target)) {
         setMegaMenuOpen(false);
       }
+      if (moreRef.current && !moreRef.current.contains(event.target)) {
+        setMoreOpen(false);
+      }
     };
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         setMegaMenuOpen(false);
         setMobileMenuOpen(false);
+        setMoreOpen(false);
       }
     };
-    if (megaMenuOpen || mobileMenuOpen) {
+    if (megaMenuOpen || mobileMenuOpen || moreOpen) {
       document.addEventListener("mousedown", handleOutsideClick);
       window.addEventListener("keydown", handleKeyDown);
     }
@@ -240,7 +245,7 @@ export function Header() {
       document.removeEventListener("mousedown", handleOutsideClick);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [megaMenuOpen, mobileMenuOpen]);
+  }, [megaMenuOpen, mobileMenuOpen, moreOpen]);
 
   return (
     <header className="l2-header">
@@ -266,8 +271,8 @@ export function Header() {
           <a className="l2-header-action l2-notification" href="#support" aria-label="Notifications"><HeaderIcon name="bell" /></a>
           <a className="l2-header-action" href="/wishlist" aria-label={`Wishlist, ${wishlistCount} ${wishlistCount === 1 ? "item" : "items"}`}><HeaderIcon name="heart" /><span>Wishlist</span>{wishlistCount > 0 && <b className="l2-header-count">{wishlistCount}</b>}</a>
           <a className="l2-header-action l2-cart" href="/cart" aria-label={`Cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`}><HeaderIcon name="cart" /><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</a>
-          <div className="l2-more">
-            <button type="button" className="l2-header-action l2-more__toggle" aria-label="More options" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}><span>More</span> <span className="l2-more__icon-desktop"><HeaderIcon name="chevron" /></span><span className="l2-more__icon-mobile"><HeaderIcon name="more" /></span></button>
+          <div className="l2-more" ref={moreRef}>
+            <button type="button" className="l2-header-action l2-more__toggle" aria-label="More" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}><span>More</span><HeaderIcon name="chevron" className="l2-more__icon-desktop" /><HeaderIcon name="more" className="l2-more__icon-mobile" /></button>
             {moreOpen && <div className="l2-more__menu"><a href="#categories" onClick={() => setMoreOpen(false)}>All categories</a><a href="/checkout" onClick={() => setMoreOpen(false)}>Checkout</a><a href="#products" onClick={() => setMoreOpen(false)}>Featured products</a><a href="#support" onClick={() => setMoreOpen(false)}>Customer support</a></div>}
           </div>
           <a className="l2-login" href={isAuthenticated ? "/account" : "/login"} aria-label={isAuthenticated ? "My Account" : "Login / Sign In"}><HeaderIcon name="user" /><span>{isAuthenticated ? user.fullName.split(" ")[0] : "Login / Sign In"}</span></a>
