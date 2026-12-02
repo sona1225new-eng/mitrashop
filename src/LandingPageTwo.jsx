@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { products } from "./App.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
-import { pdfCategories } from "./categoriesData.js";
+import { pdfCategories, findCategoryBySlug } from "./categoriesData.js";
 
 const imageUrl = (id, width = 700) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=82`;
@@ -843,6 +844,154 @@ function ShoppingBenefits() {
   );
 }
 
+function ReadyMadeProjects() {
+  const { addToCart } = useShopStore();
+  const router = useRouter();
+  const railRef = useRef(null);
+
+  const readyMadeCategory = findCategoryBySlug("ready-made-projects")?.category;
+  const allCatalogProducts = Object.values(products).flat();
+  const readyMadeProjects = (readyMadeCategory?.productIds || [])
+    .map((id) => allCatalogProducts.find((item) => item.id === id || item.slug === id))
+    .filter(Boolean)
+    .slice(0, 8);
+
+  if (readyMadeProjects.length === 0) return null;
+
+  const scrollProjects = (direction) => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const firstCard = rail.querySelector(".l2-ready-card");
+    const styles = window.getComputedStyle(rail);
+    const gap = parseFloat(styles.columnGap || styles.gap) || 16;
+    const step = firstCard ? firstCard.getBoundingClientRect().width + gap : rail.clientWidth * 0.75;
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    rail.scrollBy({ left: direction * step, behavior });
+  };
+
+  return (
+    <section className="l2-ready-projects" id="ready-made-projects" aria-labelledby="ready-made-projects-heading">
+      <div className="l2-shell">
+        <div className="l2-featured-brands__header l2-ready-projects__header">
+          <div className="l2-featured-brands__title">
+            <h2 id="ready-made-projects-heading">Ready-made projects</h2>
+          </div>
+          <div className="l2-featured-brands__actions">
+            <Link className="l2-featured-brands__view-all" href="/category/ready-made-projects">
+              View All <HeaderIcon name="right" />
+            </Link>
+            <button
+              type="button"
+              className="l2-ready-projects__arrow"
+              onClick={() => scrollProjects(-1)}
+              aria-label="Previous ready-made projects"
+            >
+              <HeaderIcon name="left" />
+            </button>
+            <button
+              type="button"
+              className="l2-ready-projects__arrow"
+              onClick={() => scrollProjects(1)}
+              aria-label="Next ready-made projects"
+            >
+              <HeaderIcon name="right" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          className="l2-ready-projects__viewport"
+          ref={railRef}
+          role="region"
+          aria-label="Ready-made projects carousel"
+        >
+          {readyMadeProjects.map((project) => {
+            const slug = project.slug || project.id;
+            const href = `/product/${slug}`;
+            const mrp = project.mrp ?? project.oldPrice;
+            const level = project.level || "Beginner";
+            const levelTone = level.toLowerCase();
+
+            return (
+              <article
+                className="l2-ready-card"
+                key={slug}
+                onClick={() => router.push(href)}
+              >
+                <div className="l2-ready-card__media">
+                  <img src={imageUrl(project.image, 640)} alt={project.name} loading="lazy" />
+                  <span className={`l2-ready-card__level l2-ready-card__level--${levelTone}`}>
+                    {level}
+                  </span>
+                </div>
+
+                <div className="l2-ready-card__body">
+                  <h3>
+                    <Link href={href} onClick={(e) => e.stopPropagation()}>
+                      {project.name}
+                    </Link>
+                  </h3>
+
+                  {project.description && (
+                    <p className="l2-ready-card__desc" title={project.description}>
+                      {project.description}
+                    </p>
+                  )}
+
+                  {Array.isArray(project.included) && project.included.length > 0 && (
+                    <div className="l2-ready-card__includes" aria-label="Included in kit">
+                      <span className="l2-ready-card__includes-label">Includes</span>
+                      <div className="l2-ready-card__chips">
+                        {project.included.map((item) => (
+                          <span className="l2-ready-card__chip" key={item}>
+                            {item}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="l2-ready-card__meta">
+                    <div className="l2-ready-card__rating">
+                      <span className="l2-ready-card__stars" aria-hidden="true">★</span>
+                      <strong>{project.rating}</strong>
+                      {project.reviews ? <small>({project.reviews})</small> : null}
+                    </div>
+                    <div className="l2-ready-card__price">
+                      <strong>{rupees(project.price)}</strong>
+                      {mrp && mrp > project.price ? <del>{rupees(mrp)}</del> : null}
+                    </div>
+                  </div>
+
+                  <div className="l2-ready-card__actions">
+                    <button
+                      type="button"
+                      className="l2-ready-card__atc"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addToCart(project);
+                      }}
+                    >
+                      Add to Cart
+                    </button>
+                    <Link
+                      href={href}
+                      className="l2-ready-card__details"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      View Details
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function LandingPageTwo() {
   return (
     <div className="l2-page" id="top">
@@ -857,6 +1006,7 @@ export default function LandingPageTwo() {
         <PromoSlider />
         <BlogsAndTutorials />
         <ShoppingBenefits />
+        <ReadyMadeProjects />
         <FeaturedBrands />
       </main>
       <Footer />

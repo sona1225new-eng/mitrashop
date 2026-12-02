@@ -326,10 +326,31 @@ export const headerImageCategories = pdfCategories.map((c) => ({
   image: c.image,
 }));
 
+// SAMPLE: replace with real data
+export const readyMadeProjectsCategory = {
+  id: 17,
+  name: "Ready-made Projects",
+  slug: "ready-made-projects",
+  aliases: [],
+  image: "photo-1581091226825-a6a2a5aee158",
+  description: "Complete ready-to-build electronics and IoT projects shipped with hardware kits, tested source code, circuit diagrams, and step-by-step documentation.",
+  productIds: [
+    "smart-plant-watering-kit",
+    "home-automation-esp32-kit",
+    "ultrasonic-obstacle-robot-kit",
+    "iot-weather-station-kit",
+  ],
+  subcategories: [],
+};
+
 // Slug and alias resolver
 export function findCategoryBySlug(slug) {
   if (!slug) return null;
   const normalized = slug.toLowerCase().trim();
+
+  if (normalized === readyMadeProjectsCategory.slug) {
+    return { category: readyMadeProjectsCategory, subcategory: null };
+  }
 
   // 1. Direct match on main category slug
   let found = pdfCategories.find((c) => c.slug === normalized);
