@@ -104,7 +104,7 @@ export default function LoginPage({ initialMode = "login" }) {
     });
   };
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
     const idVal = loginIdentifier.trim();
@@ -126,7 +126,7 @@ export default function LoginPage({ initialMode = "login" }) {
     if (Object.keys(nextErrors).length > 0) return;
 
     setSubmitting(true);
-    const result = login({ identifier: idVal, password: loginPassword, remember: rememberMe });
+    const result = await login({ identifier: idVal, password: loginPassword, remember: rememberMe });
     setSubmitting(false);
 
     if (!result.ok) {
@@ -134,11 +134,11 @@ export default function LoginPage({ initialMode = "login" }) {
       return;
     }
 
-    setBanner({ type: "success", text: `Welcome back, ${result.user.fullName}! Redirecting to your account...` });
+    setBanner({ type: result.warning ? "info" : "success", text: result.warning || `Welcome back, ${result.user.fullName}! Redirecting to your account...` });
     router.replace(getSafeRedirect());
   };
 
-  const handleSignupSubmit = (e) => {
+  const handleSignupSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
     if (fullName.trim().length < 2) {
@@ -165,7 +165,7 @@ export default function LoginPage({ initialMode = "login" }) {
     if (Object.keys(nextErrors).length > 0) return;
 
     setSubmitting(true);
-    const result = signup({
+    const result = await signup({
       fullName: fullName.trim(),
       email: email.trim(),
       mobile: mobileDigits,
@@ -178,7 +178,7 @@ export default function LoginPage({ initialMode = "login" }) {
       return;
     }
 
-    setBanner({ type: "success", text: "Account created! Redirecting to your customer dashboard..." });
+    setBanner({ type: result.warning ? "info" : "success", text: result.warning || "Account created! Redirecting to your customer dashboard..." });
     router.replace(getSafeRedirect());
   };
 

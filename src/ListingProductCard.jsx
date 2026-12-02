@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useShopStore } from "./ShopStore.jsx";
+import { productImageUrl } from "./StorefrontData.jsx";
 
-const imageUrl = (image) => `https://images.unsplash.com/${image}?auto=format&fit=crop&w=720&q=85`;
+const imageUrl = (image) => productImageUrl(image, 720, 85);
 const money = (amount) => `₹${amount.toLocaleString("en-IN")}`;
 
 export default function ListingProductCard({ product, alsoIn }) {

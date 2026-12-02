@@ -1,5 +1,6 @@
 import ShopPage from "../../../src/ShopPages.jsx";
 import { findCategoryBySlug, pdfCategories } from "../../../src/categoriesData.js";
+import { loadStorefrontCatalog } from "../../../src/lib/storefrontCatalog.js";
 
 const SITE_ORIGIN = "https://mitrashop-sigma.vercel.app";
 
@@ -13,9 +14,27 @@ function getCategoryPageData(slug) {
   return { match, category, pageCategory, canonical };
 }
 
+function findCategoryInTree(categories, slug) {
+  for (const category of categories) {
+    if (category.slug === slug || category.aliases?.includes(slug)) return { category, pageCategory: category };
+    for (const subcategory of category.subcategories || []) {
+      if (subcategory.slug === slug || subcategory.aliases?.includes(slug)) return { category, pageCategory: subcategory };
+      for (const nested of subcategory.subcategories || []) {
+        if (nested.slug === slug || nested.aliases?.includes(slug)) return { category, pageCategory: nested };
+      }
+    }
+  }
+  return null;
+}
+
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  const { category, pageCategory, canonical } = getCategoryPageData(slug);
+  const catalog = await loadStorefrontCatalog();
+  const match = findCategoryInTree(catalog.categories, slug);
+  const fallback = getCategoryPageData(slug);
+  const category = match?.category || fallback.category;
+  const pageCategory = match?.pageCategory || fallback.pageCategory;
+  const canonical = `${SITE_ORIGIN}/category/${pageCategory.slug}`;
   return {
     title: `${pageCategory.name} — Mitra Shop`,
     description: category.description,
@@ -25,13 +44,19 @@ export async function generateMetadata({ params }) {
 
 export default async function CategoryPage({ params }) {
   const { slug } = await params;
-  const { match, category, pageCategory, canonical } = getCategoryPageData(slug);
+  const catalog = await loadStorefrontCatalog();
+  const match = findCategoryInTree(catalog.categories, slug);
+  const fallback = getCategoryPageData(slug);
+  const category = match?.category || fallback.category;
+  const pageCategory = match?.pageCategory || fallback.pageCategory;
+  const canonical = `${SITE_ORIGIN}/category/${pageCategory.slug}`;
+  const isSubcategory = Boolean(match && match.pageCategory !== match.category) || Boolean(fallback.match?.subcategory);
   const breadcrumbItems = [
     { name: "Home", url: `${SITE_ORIGIN}/landing-page-two` },
     { name: "Shop", url: `${SITE_ORIGIN}/landing-page-two` },
   ];
 
-  if (match?.subcategory) {
+  if (isSubcategory) {
     breadcrumbItems.push({ name: category.name, url: `${SITE_ORIGIN}/category/${category.slug}` });
   }
   breadcrumbItems.push({ name: pageCategory.name, url: canonical });

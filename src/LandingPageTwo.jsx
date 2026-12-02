@@ -3,13 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { products } from "./App.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
-import { pdfCategories, findCategoryBySlug } from "./categoriesData.js";
+import { useStorefrontData, productImageUrl } from "./StorefrontData.jsx";
 
-const imageUrl = (id, width = 700) =>
-  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=82`;
+const imageUrl = (image, width = 700) => productImageUrl(image, width, 82);
 
 const rupees = (value) => `₹${value.toLocaleString("en-IN")}`;
 
@@ -210,10 +208,11 @@ function Brand() {
 }
 
 export function Header() {
+  const { categories: catalogCategories } = useStorefrontData();
   const { user, isAuthenticated } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeCategory, setActiveCategory] = useState(pdfCategories[0].slug);
+  const [activeCategory, setActiveCategory] = useState("");
   const [megaMenuOpen, setMegaMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [expandedMobileCat, setExpandedMobileCat] = useState(null);
@@ -309,7 +308,7 @@ export function Header() {
                 <div className="l2-mega-menu__header">
                   <div className="l2-mega-menu__header-title">
                     <strong>All Categories</strong>
-                    <span>16 Departments</span>
+                    <span>{catalogCategories.length} Departments</span>
                   </div>
                   <button
                     type="button"
@@ -321,9 +320,9 @@ export function Header() {
                   </button>
                 </div>
                 <div className="l2-mega-menu__sidebar">
-                  {pdfCategories.map((cat) => (
+                  {catalogCategories.map((cat) => (
                     <a
-                      key={cat.id}
+                      key={cat.slug}
                       href={`/category/${cat.slug}`}
                       className="l2-mega-menu__side-item"
                       onClick={() => setMegaMenuOpen(false)}
@@ -354,7 +353,7 @@ export function Header() {
 
           {/* Preserved Image-Based Category Scroller (Circular Image + Name Below) */}
           <div className="l2-category-nav__scroller" ref={categoriesRef}>
-            {pdfCategories.map((cat) => (
+            {catalogCategories.map((cat) => (
               <a
                 className={`l2-category-item${activeCategory === cat.slug ? " is-active" : ""}`}
                 href={`/category/${cat.slug}`}
@@ -399,10 +398,10 @@ export function Header() {
               </button>
             </div>
             <div className="l2-mobile-drawer__content">
-              {pdfCategories.map((cat) => {
-                const isExpanded = expandedMobileCat === cat.id;
+              {catalogCategories.map((cat) => {
+                const isExpanded = expandedMobileCat === cat.slug;
                 return (
-                  <div className="l2-mobile-cat-group" key={cat.id}>
+                  <div className="l2-mobile-cat-group" key={cat.slug}>
                     <div className="l2-mobile-cat-header">
                       <a
                         href={`/category/${cat.slug}`}
@@ -410,13 +409,13 @@ export function Header() {
                         onClick={() => setMobileMenuOpen(false)}
                       >
                         <img src={imageUrl(cat.image, 60)} alt="" className="l2-mobile-cat-thumb" />
-                        <span><b className="l2-mobile-cat-num">{cat.id}.</b> {cat.name}</span>
+                        <span><b className="l2-mobile-cat-num">{cat.order + 1}.</b> {cat.name}</span>
                       </a>
                       {cat.subcategories.length > 0 && (
                         <button
                           type="button"
                           className="l2-mobile-expand-btn"
-                          onClick={() => setExpandedMobileCat(isExpanded ? null : cat.id)}
+                          onClick={() => setExpandedMobileCat(isExpanded ? null : cat.slug)}
                           aria-label={isExpanded ? "Collapse" : "Expand"}
                         >
                           {isExpanded ? "−" : "+"}
@@ -551,16 +550,17 @@ function SectionHeading({ eyebrow, title, link = "View all" }) {
 }
 
 function CategorySection() {
+  const { categories: catalogCategories } = useStorefrontData();
   return (
     <section className="l2-section" id="categories">
       <div className="l2-shell">
         <SectionHeading eyebrow="SHOP BY CATEGORY" title="Everything you need to build" />
         <div className="l2-category-grid">
-          {categories.map(([title, subtitle, image]) => (
-            <a className="l2-category-card" href={`/category/${homeCategorySlugs[title]}`} key={title}>
-              <div><img src={imageUrl(image, 480)} alt="" loading="lazy" /></div>
-              <h3>{title}</h3>
-              <p>{subtitle}</p>
+          {catalogCategories.slice(0, 8).map((category) => (
+            <a className="l2-category-card" href={`/category/${category.slug}`} key={category.slug}>
+              <div><img src={imageUrl(category.image, 480)} alt="" loading="lazy" /></div>
+              <h3>{category.name}</h3>
+              <p>{category.description}</p>
             </a>
           ))}
         </div>
@@ -593,7 +593,12 @@ export function ProductCard({ product }) {
 }
 
 function FeaturedProducts() {
-  const all = [...products.featured, ...products.recommended].slice(0, 8);
+  const { products } = useStorefrontData();
+  const catalogProducts = products.filter((product) => product.type !== "project");
+  const all = [
+    ...catalogProducts.filter((product) => product.featured),
+    ...catalogProducts.filter((product) => !product.featured),
+  ].slice(0, 8);
   return (
     <section className="l2-section l2-section--soft" id="products">
       <div className="l2-shell">
@@ -845,16 +850,12 @@ function ShoppingBenefits() {
 }
 
 function ReadyMadeProjects() {
+  const { products } = useStorefrontData();
   const { addToCart } = useShopStore();
   const router = useRouter();
   const railRef = useRef(null);
 
-  const readyMadeCategory = findCategoryBySlug("ready-made-projects")?.category;
-  const allCatalogProducts = Object.values(products).flat();
-  const readyMadeProjects = (readyMadeCategory?.productIds || [])
-    .map((id) => allCatalogProducts.find((item) => item.id === id || item.slug === id))
-    .filter(Boolean)
-    .slice(0, 8);
+  const readyMadeProjects = products.filter((product) => product.type === "project").slice(0, 8);
 
   if (readyMadeProjects.length === 0) return null;
 

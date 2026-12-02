@@ -3,13 +3,13 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import ListingProductCard from "./ListingProductCard.jsx";
-import { pdfCategories } from "./categoriesData.js";
 
 export default function LeafCategoryListing({
   category,
   activeSubcategory,
   parentSubcategory,
   allProducts,
+  categories,
   brandFor,
 }) {
   const [minPrice, setMinPrice] = useState("");
@@ -136,14 +136,14 @@ export default function LeafCategoryListing({
         <fieldset>
           <legend>All Departments</legend>
           <div className="shop-cat-sidebar-list">
-            {(departmentsExpanded ? pdfCategories : pdfCategories.slice(0, 5)).map((item) => (
+            {(departmentsExpanded ? categories : categories.slice(0, 5)).map((item) => (
               <Link className={`shop-category-filter ${item.slug === category.slug ? "is-current" : ""}`} href={`/category/${item.slug}`} key={item.slug}>
                 <span>{item.name}</span>
                 <span className="shop-cat-filter-count">{item.productIds?.length || 0} ›</span>
               </Link>
             ))}
           </div>
-          {pdfCategories.length > 5 && (
+          {categories.length > 5 && (
             <button className="shop-departments-toggle" type="button" aria-expanded={departmentsExpanded} onClick={() => setDepartmentsExpanded((expanded) => !expanded)}>
               {departmentsExpanded ? "Show fewer" : "Show more"}
             </button>

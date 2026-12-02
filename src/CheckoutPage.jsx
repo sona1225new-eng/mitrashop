@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
+import { productImageUrl } from "./StorefrontData.jsx";
 
-const imageUrl = (id, width = 400) =>
-  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=82`;
+const imageUrl = (image, width = 400) => productImageUrl(image, width, 82);
 
 const money = (value) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
 
@@ -76,6 +76,7 @@ export default function CheckoutPage() {
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
+  const [submissionError, setSubmissionError] = useState("");
 
   function applySavedAddress(addr, currentUser = user) {
     if (!addr) return;
@@ -225,7 +226,7 @@ export default function CheckoutPage() {
     return errs;
   };
 
-  const handlePlaceOrder = (e) => {
+  const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (cart.length === 0) {
       alert("Your cart is empty. Please add products before checking out.");
@@ -246,8 +247,8 @@ export default function CheckoutPage() {
     }
 
     setIsSubmitting(true);
-
-    const orderId = `MITRA-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    setSubmissionError("");
+    const selectedSavedAddress = savedAddresses.find((savedAddress) => savedAddress.id === selectedAddressId);
     const newAddressObj = {
       id: `addr-${Date.now()}`,
       userId: user?.id || null,
@@ -259,6 +260,8 @@ export default function CheckoutPage() {
       city: city.trim(),
       state: state.trim(),
       pincode: pincode.trim(),
+      lat: selectedSavedAddress?.lat ?? null,
+      lng: selectedSavedAddress?.lng ?? null,
     };
 
     if (saveAddress && selectedAddressId === "new" && isAuthenticated) {
@@ -275,63 +278,63 @@ export default function CheckoutPage() {
       });
     }
 
-    const orderRecord = {
-      orderId,
-      userId: user?.id || null,
-      status: paymentMethod === "cod" ? "Confirmed" : "Processing",
-      trackingStep: 1,
-      createdAt: new Date().toISOString(),
-      customer: {
-        fullName: fullName.trim(),
-        email: email.trim(),
-        mobile: mobile.trim(),
-      },
-      shippingAddress: newAddressObj,
-      payment: {
-        method: paymentMethod,
-        label:
-          paymentMethod === "cod"
-            ? "Cash on Delivery (COD)"
-            : paymentMethod === "upi"
-            ? `UPI (${selectedUpiApp.toUpperCase()})`
-            : "Debit / Credit Card",
-        status: paymentMethod === "cod" ? "Pay on Delivery" : "Paid (Simulated)",
-      },
-      items: cart.map((item) => ({
-        id: item.product.id,
-        name: item.product.name,
-        category: item.product.category,
-        image: item.product.image,
-        price: item.product.price,
-        quantity: item.quantity,
-        total: item.product.price * item.quantity,
-      })),
-      pricing: {
-        subtotal,
-        discount,
-        couponCode: appliedCoupon?.code || null,
-        shipping,
-        grandTotal,
-      },
-    };
-
-    // Store in browser history
+    let response;
     try {
-      const storedOrders = JSON.parse(window.localStorage.getItem("mitra-shop-orders") || "[]");
-      window.localStorage.setItem("mitra-shop-orders", JSON.stringify([orderRecord, ...storedOrders]));
-      refreshOrdersFromStorage();
-    } catch (err) {
-      console.error("Could not save order", err);
-    }
+      response = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer: {
+            fullName: fullName.trim(),
+            email: email.trim(),
+            mobile: cleanMobile(mobile),
+          },
+          deliveryAddress: newAddressObj,
+          items: cart.map(({ product, quantity }) => ({ id: product.id, quantity })),
+          payment: {
+            method: paymentMethod,
+            label: paymentMethod === "cod"
+              ? "Cash on Delivery (COD)"
+              : paymentMethod === "upi"
+                ? `UPI (${selectedUpiApp.toUpperCase()})`
+                : "Debit / Credit Card",
+          },
+          couponCode: appliedCoupon?.code || "",
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save your order.");
+      const savedOrder = result.order;
+      const orderRecord = {
+        orderId: savedOrder.orderId,
+        userId: user?.id || null,
+        status: savedOrder.status,
+        createdAt: savedOrder.createdAt,
+        customer: savedOrder.customer,
+        shippingAddress: savedOrder.deliveryAddress,
+        payment: savedOrder.payment,
+        items: savedOrder.items,
+        pricing: savedOrder.pricing,
+      };
 
-    // Clear cart in store
-    clearCart();
+      try {
+        const storedOrders = JSON.parse(window.localStorage.getItem("mitra-shop-orders") || "[]");
+        window.localStorage.setItem("mitra-shop-orders", JSON.stringify([orderRecord, ...storedOrders]));
+        refreshOrdersFromStorage();
+      } catch (error) {
+        console.error("Could not update the local order cache:", error);
+      }
 
-    setTimeout(() => {
-      setIsSubmitting(false);
+      clearCart();
       setCompletedOrder(orderRecord);
       window.scrollTo({ top: 0, behavior: "smooth" });
-    }, 450);
+    } catch (error) {
+      console.error("Could not place order:", error);
+      setSubmissionError(error.message || "Could not save your order. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+
   };
 
   // Render Confirmation State
@@ -357,7 +360,7 @@ export default function CheckoutPage() {
               </p>
 
               <div className="checkout-notice-pill">
-                🔒 <strong>Demo Store Confirmation:</strong> This order has been recorded locally in your browser storage. Cart has been emptied and no payment was charged.
+                🔒 <strong>Order saved:</strong> Your order has been recorded. No payment was charged by this demo checkout.
               </div>
 
               <div className="checkout-confirmation-grid">
@@ -514,6 +517,7 @@ export default function CheckoutPage() {
           </div>
 
           <form onSubmit={handlePlaceOrder} className="checkout-layout" noValidate>
+            {submissionError && <p role="alert" className="checkout-field-error">{submissionError}</p>}
             {/* Left Column: Form Fields & Payment */}
             <div className="checkout-main-col">
               {/* 1. Contact Information */}

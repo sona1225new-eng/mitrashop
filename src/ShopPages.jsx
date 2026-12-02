@@ -5,26 +5,17 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { Footer, Header } from "./LandingPageTwo.jsx";
-import { products } from "./App.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { pdfCategories, findCategoryBySlug } from "./categoriesData.js";
+import { findCatalogCategoryMatch, productImageUrl, useStorefrontData } from "./StorefrontData.jsx";
 import CategoryLanding from "./CategoryLanding.jsx";
 import LeafCategoryListing from "./LeafCategoryListing.jsx";
 
-// Deduplicate products across all App categories
-const rawProducts = Object.values(products).flat();
-const allProductsMap = new Map();
-rawProducts.forEach((p) => {
-  if (p && p.id && !allProductsMap.has(p.id)) {
-    allProductsMap.set(p.id, p);
-  }
-});
-const allProducts = Array.from(allProductsMap.values());
-
-const imageUrl = (image, width = 900) => `https://images.unsplash.com/${image}?auto=format&fit=crop&w=${width}&q=85`;
+const imageUrl = (image, width = 900) => productImageUrl(image, width, 85);
 const money = (amount) => `₹${amount.toLocaleString("en-IN")}`;
 
 function getCategoryForProduct(product) {
+  if (product?.categorySlug) return { name: product.category, slug: product.categorySlug };
   if (!product) return { name: "All Products", slug: "development-boards" };
   const found = pdfCategories.find((c) => c.productIds && c.productIds.includes(product.id));
   if (found) return { name: found.name, slug: found.slug };
@@ -203,8 +194,9 @@ function WishlistPage() {
 }
 
 function CategoryPage({ slug }) {
-  const match = findCategoryBySlug(slug);
-  const category = match?.category || pdfCategories[0];
+  const { categories: catalogCategories, products: allProducts, loading } = useStorefrontData();
+  const match = findCatalogCategoryMatch(catalogCategories, slug) || (!loading && findCategoryBySlug(slug));
+  const category = match?.category || catalogCategories[0] || pdfCategories[0];
   const activeSubcategory = match?.subcategory || null;
   const parentSubcategory = match?.parentSubcategory || null;
 
@@ -325,14 +317,14 @@ function CategoryPage({ slug }) {
         <fieldset>
           <legend>All Departments</legend>
           <div className="shop-cat-sidebar-list">
-            {(departmentsExpanded ? pdfCategories : pdfCategories.slice(0, 5)).map((c) => (
+            {(departmentsExpanded ? catalogCategories : catalogCategories.slice(0, 5)).map((c) => (
               <Link className={`shop-category-filter ${c.slug === category.slug ? "is-current" : ""}`} href={`/category/${c.slug}`} key={c.slug}>
                 <span>{c.name}</span>
                 <span className="shop-cat-filter-count">{c.productIds?.length || 0} ›</span>
               </Link>
             ))}
           </div>
-          {pdfCategories.length > 5 && <button className="shop-departments-toggle" type="button" aria-expanded={departmentsExpanded} onClick={() => setDepartmentsExpanded((expanded) => !expanded)}>{departmentsExpanded ? "Show fewer" : "Show more"}</button>}
+          {catalogCategories.length > 5 && <button className="shop-departments-toggle" type="button" aria-expanded={departmentsExpanded} onClick={() => setDepartmentsExpanded((expanded) => !expanded)}>{departmentsExpanded ? "Show fewer" : "Show more"}</button>}
         </fieldset>
       )}
     </div>
@@ -430,6 +422,10 @@ function CategoryPage({ slug }) {
     ? !activeSubcategory.subcategories?.length
     : !category.subcategories?.length;
 
+  if (loading && catalogCategories.length === 0) {
+    return <div className="shop-container" role="status">Loading categories…</div>;
+  }
+
   if (isLeafListing) {
     return (
       <LeafCategoryListing
@@ -437,6 +433,7 @@ function CategoryPage({ slug }) {
         activeSubcategory={activeSubcategory}
         parentSubcategory={parentSubcategory}
         allProducts={allProducts}
+        categories={catalogCategories}
         brandFor={brandFor}
       />
     );
@@ -528,6 +525,7 @@ function CategoryPage({ slug }) {
 }
 
 function ProductPage({ slug }) {
+  const { products: allProducts, loading } = useStorefrontData();
   const router = useRouter();
   const product = allProducts.find((item) => item.id === slug);
   const { addToCart, toggleWishlist, wishlist } = useShopStore();
@@ -621,6 +619,7 @@ function ProductPage({ slug }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [zoomOpen, gallery.length]);
 
+  if (!product && loading) return <div className="shop-container shop-product-not-found" role="status">Loading product…</div>;
   if (!product) return <div className="shop-container shop-product-not-found"><Breadcrumbs items={[{ label: "Shop", href: "/landing-page-two" }, { label: "Product" }]} /><EmptyState icon="⌕" title="That product isn’t here" text="Explore the shop to find something for your next project." action="Explore products" href="/landing-page-two" /></div>;
 
   const saved = wishlist.some((item) => item.id === product.id);
@@ -895,9 +894,12 @@ function ProductPage({ slug }) {
 }
 
 export default function ShopPage({ type, slug }) {
+  const { categories } = useStorefrontData();
   if (type === "product") return <PageFrame><ProductPage key={slug} slug={slug} /></PageFrame>;
   const isCategoryPage = type !== "cart" && type !== "wishlist";
-  const categoryMatch = type === "category" ? findCategoryBySlug(slug) : null;
+  const categoryMatch = type === "category"
+    ? findCatalogCategoryMatch(categories, slug) || findCategoryBySlug(slug)
+    : null;
   const categoryLanding = type === "category" && !categoryMatch?.subcategory;
   return <PageFrame categoryPage={isCategoryPage} categoryLanding={categoryLanding}>{type === "cart" ? <CartPage /> : type === "wishlist" ? <WishlistPage /> : <CategoryPage key={slug} slug={slug} />}</PageFrame>;
 }

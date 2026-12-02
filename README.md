@@ -17,11 +17,11 @@ Recent work ne `src/CustomerDashboard.jsx` ko ek compact customer-account experi
 - Address aur order records ke liye phone, pincode aur coordinate validation add kiya gaya hai.
 - Older dashboard navigation ke separate wishlist, cart, saved-payment, notifications, support aur security tabs ko is focused account rewrite mein replace kiya gaya hai. Wishlist aur cart ke direct links sidebar mein retain hain.
 
-> Scope note: Yeh change account UI ko storefront ke existing auth/address/order demo model ke saath wire karta hai. Isse backend checkout, order-management API ya real payment/location service add nahi hoti.
+> Account ka layout existing hai. Orders ab MongoDB se aate hain; customer login UI compatible demo auth ke saath customer session bhi establish karta hai. Checkout payment abhi bhi simulated hai.
 
 ## 1. Project overview
 
-Mitra Shop electronics, components, development boards aur maker kits browse karne ke liye storefront hai; audience makers, learners aur electronics hobbyists hain. Is repository ka main app Next.js storefront hai, jabki `dashboard/` ek alag DPS School ERP backend hai—yeh Mitra Shop ke saath wired nahi hai.
+Mitra Shop electronics, components, development boards aur maker kits browse karne ke liye storefront hai; audience makers, learners aur electronics hobbyists hain. `app/admin/` isi project ka e-commerce admin panel hai. Purana DPS school dashboard is app ka hissa nahi hai.
 
 Category route mein canonical origin `https://mitrashop-sigma.vercel.app` configured hai. **TODO: confirm ki yeh deployment abhi live hai aur iska domain sahi hai.**
 
@@ -29,17 +29,18 @@ Category route mein canonical origin `https://mitrashop-sigma.vercel.app` config
 
 - Next.js App Router `16.4.6` (lockfile); React aur React DOM `19.3.1` (lockfile).
 - Styling plain CSS files se hai; Tailwind dependency/configuration nahi mili.
-- Storefront product/category data JavaScript files mein hai. Storefront ke liye database ya e-commerce API routes nahi mile.
-- Cart, wishlist, demo login, addresses aur orders browser `localStorage` mein store hote hain.
+- Products aur category seed data `src/catalogData.js` aur `src/categoriesData.js` mein hai; runtime catalog MongoDB se `/api/catalog` ke zariye load hota hai.
+- Cart, wishlist, saved addresses aur legacy demo profile browser `localStorage` mein persist hote hain. Checkout orders MongoDB mein save hote hain; signed-in customer ke `/account` orders database se refresh hote hain.
+- Admin routes `/admin` par hain; alag admin JWT cookie aur protected `/api/admin/*` routes use karte hain.
 - External assets: Google Fonts aur Unsplash image URLs.
 - `dashboard/` ka separate stack: Express `4.21.2`, Mongoose `8.9.5`, MongoDB; package mein JWT, Cloudinary aur doosri dependencies bhi hain.
 - Main app ka Vercel canonical URL code mein hai, deployment settings nahi. **TODO: confirm hosting/project settings.**
 
 ## 3. Setup
 
-### Storefront
+### Storefront + admin
 
-Node.js version repository mein pin nahi hai (`engines`, `.nvmrc` ya `.node-version` nahi mile). **TODO: confirm supported Node.js version.** npm lockfile root par available hai.
+Node.js 20.9+ aur npm chahiye. Root npm lockfile available hai.
 
 ```bash
 npm install
@@ -48,35 +49,32 @@ npm run build
 npm start
 ```
 
-`npm run dev` development server chalata hai; `npm run build` production build karta hai; `npm start` build serve karta hai. Root storefront ke liye koi required `.env` variable code mein nahi mila.
-
-### Separate `dashboard/` backend
+`.env.local` banayein (`.env.example` mein sirf variable names hain) aur MongoDB Atlas credentials bharein:
 
 ```bash
-cd dashboard
-npm install
+Copy-Item .env.example .env.local
+npm run seed
 npm run dev
-# production-style start
-npm start
 ```
 
-Backend ke liye `dashboard/.env.example` mein yeh variable names hain; yahan koi secret values nahi di gayi:
+Required values in `.env.local` (never commit that file):
 
-| Variable | Kaam / current code status |
+| Variable | Purpose |
 |---|---|
-| `PORT` | Express listener port; code default `5000` use karta hai. |
-| `NODE_ENV` | Runtime mode aur test/log behavior. |
-| `MONGO_URI` | MongoDB connection; unset ho to code local MongoDB fallback use karta hai. |
-| `JWT_SECRET`, `JWT_EXPIRES_IN` | Example file mein token configuration ke liye listed; **TODO: confirm implementation**—current server mein JWT usage nahi mila. |
-| `FRONTEND_URL` | Example file mein frontend origin ke liye listed; current CORS origins server mein hard-coded hain. **TODO: confirm intended usage.** |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Example file mein Cloudinary upload config; **TODO: confirm implementation**—current server/model code mein usage nahi mila. |
+| `MONGODB_URI` | MongoDB Atlas connection string. |
+| `MONGODB_DB` | Optional database name; defaults to `mitrashop` when blank or unset. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Initial admin account for `npm run seed`; password must be at least 12 characters. |
+| `ADMIN_JWT_SECRET` | At least 32 characters; signs admin/customer session cookies. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed admin image uploads (optional until uploads are used). |
 
-`dashboard/.env` ko commit/share na karein. `.env.example` mein jo secret-jaisi sample value hai, use production credential na samjhein.
+Seed script existing product/category records ko slug ke basis par duplicate kiye bina insert karta hai; existing catalog records overwrite nahi hote. It also creates/refreshes the configured admin password hash.
 
 ## 4. Folder structure
 
 ```text
 app/                         Next.js App Router pages aur shared layout
+  admin/                     Mitra Shop admin login, dashboard and catalog management
+  api/                       Catalog, checkout, customer auth, and protected admin APIs
   account/                   Customer dashboard route
   cart/                      Cart route
   category/[slug]/           Dynamic category route
@@ -87,16 +85,17 @@ app/                         Next.js App Router pages aur shared layout
   wishlist/                  Wishlist route
 src/                         React pages, stores, catalog data aur UI components
 public/                      Static brand logos/assets
-dashboard/                   Separate Express/Mongo school ERP backend
-  config/                    MongoDB connection
-  models/                    Mongoose models
+src/models/                  MongoDB Category, Product, Order, Customer, and Admin models
+src/lib/                     Database, admin auth, validation, and catalog helpers
+scripts/seed.mjs             Idempotent catalog/admin seed
+admin.css                    Scoped purple admin panel styles
 styles.css                   Base/legacy global styles
 landing-page-two.css         Homepage/header/footer styling
 shop-pages.css               Store, category, product, cart styling
 account-pages.css            Account/dashboard styling
 ```
 
-`pages/`, `app/api/`, `components/`, `lib/utils/`, `next.config.*`, `tailwind.config.*` ya root `.env.example` nahi mile.
+The former DPS school dashboard is not restored or used by these routes.
 
 ## 5. Pages aur routes
 
@@ -110,8 +109,10 @@ account-pages.css            Account/dashboard styling
 | `/checkout` | `app/checkout/page.jsx` → `src/CheckoutPage.jsx` | Address, delivery aur simulated payment/order confirmation flow. |
 | `/login`, `/signup` | `app/login/page.jsx`, `app/signup/page.jsx` → `src/LoginPage.jsx` | Login/signup; same component ko alag initial mode milta hai. |
 | `/account` | `app/account/page.jsx` → `src/CustomerDashboard.jsx` | Overview, orders, addresses/location aur profile tabs; password update aur saved-address management; unauthenticated user login par redirect hota hai. Sidebar se wishlist aur cart routes milte hain. |
+| `/admin` | `app/admin/(panel)/` | Independent e-commerce dashboard, products/projects, categories, orders, and customers. |
+| `/admin/login` | `app/admin/login/page.jsx` | Admin-only email/password sign-in with throttling. |
 
-Separate `dashboard/server.js` Express routes: `GET /` API welcome JSON aur `GET /api/health` health/model status JSON deta hai.
+Admin server APIs `/api/admin/*` require the admin JWT cookie; unauthenticated API requests return 401.
 
 ### Category routing aur fill-in
 
@@ -125,12 +126,12 @@ Leaf listing pehle current category ke `productIds` resolve karti hai. Filters i
 
 ## 6. Data model
 
-Storefront data runtime API se nahi aata; `src/App.jsx` aur `src/categoriesData.js` mein edit hota hai.
+Seed catalog `src/catalogData.js` aur `src/categoriesData.js` mein rakha hai. `npm run seed` MongoDB mein categories, products, and projects insert karta hai. Runtime storefront pages homepage/category/product/projects ka catalog MongoDB se `/api/catalog` ke zariye read karte hain.
 
 - **Product:** current records mein `id`, `name`, `category`, `price`, `rating`, `reviews`, `image`; optional `oldPrice`, `badge`, `isNew`. Product detail component optional `brand`/`manufacturer`, `sku`, `description`, `images`, `stock`/`inStock`, `variants`, `specifications`, `features`, reviews aur attachments jaise fields bhi read kar sakta hai; current sample records mein yeh sab populated nahi hain.
 - **Category:** `id`, `name`, `slug`, optional `aliases`, `image`, `description`, `productIds`, `subcategories`.
 - **Sub-category:** `name`, `slug`, optional `aliases`/`image`, `productIds`; nested `subcategories` bhi ho sakti hain.
-- **Relation:** `productIds` product ke `id` se match karte hain. Product detail URL `/product/{id}` hai.
+- **Relation:** MongoDB product `category` reference use karta hai. Product detail URL `/product/{slug}` hai.
 - **Brand:** alag storefront brand model nahi mila. `ShopPages.jsx` ka `brandFor()` kuch IDs/category names se brand infer karta hai; homepage featured-brand rail `LandingPageTwo.jsx` mein alag list hai.
 
 Current product/category images Unsplash photo IDs ke roop mein hain. Brand logos `public/brands/` aur `public/assets/brands/` mein hain. Canonical local product-image folder/dimensions specified nahi hain: **TODO: confirm**.
@@ -162,9 +163,8 @@ Leaf-only visual changes ke liye `LeafCategoryListing.jsx`, `ListingProductCard.
 
 ## 9. Kaam kaise maintain karein
 
-- **Product add/update:** `src/App.jsx` ke `products` arrays mein unique `id` aur required fields update karein; category page par dikhane ke liye wahi `id` relevant `productIds` mein `src/categoriesData.js` mein add karein.
-- **Category/sub-category add:** `categoriesData.js` mein slug, display name, description/image, child list aur product IDs maintain karein. Header category strip isi data ko padhta hai.
-- Homepage ke category tiles/legacy header links `LandingPageTwo.jsx` mein separate slug maps use karte hain. Naya slug wahan aur `findCategoryBySlug()` resolver ke against verify karein.
+- **Product add/update:** `/admin/products` mein item save karein. `type=project` items `/admin/projects` aur storefront ready-made projects section mein manage hote hain.
+- **Category/sub-category add:** `/admin/categories` mein parent, image, order aur visibility set karein; active categories storefront nav/tiles mein aati hain.
 - **Images:** product/category records abhi Unsplash photo IDs expect karte hain; local file path seedha rakhne se image helpers kaam nahi karenge. Local images use karne se pehle helpers update karein. Existing brand assets `public/brands/` ya `public/assets/brands/` mein hain. Exact recommended pixel dimensions: **TODO: confirm**.
 - **Naya route:** `app/<route>/page.jsx` add karein, page UI `src/` mein rakhein, zarurat ke mutabik metadata aur responsive CSS add karein. Root layout mein existing providers/styles check karein.
 
@@ -172,14 +172,15 @@ Leaf-only visual changes ke liye `LeafCategoryListing.jsx`, `ListingProductCard.
 
 1. Vercel mein repository connect karke Next.js project root repository root rakhein; `dashboard/` ko storefront root na banayein.
 2. `npm run build` locally pass karayein, phir Vercel deployment build verify karein.
-3. Storefront ke liye current code mein required environment variables nahi mile.
+3. Configure `MONGODB_URI`, optional `MONGODB_DB` (defaults to `mitrashop`), `ADMIN_JWT_SECRET`, and `ADMIN_EMAIL`/`ADMIN_PASSWORD`; Cloudinary variables image upload ke liye hain.
 4. Domain badle to `app/category/[slug]/page.jsx` ke canonical `SITE_ORIGIN` ko bhi update karein.
 
 **TODO: confirm** Vercel project/root/build settings aur configured live domain. `dashboard/` ko separately deploy karna padega; uske Mongo/env setup ko storefront deployment se alag rakhein.
 
 ## 11. Troubleshooting
 
-- **Broken product/category image:** `image` current helpers ke liye Unsplash photo ID hona chahiye. Network/image failure check karein; local path ke liye helpers adapt karne honge. Brand files ke URL ko `public/` ke relative path se verify karein.
+- **Catalog unavailable:** `.env.local` mein `MONGODB_URI` aur optional `MONGODB_DB` verify karke `npm run seed` chalayein. Database unavailable ho to storefront existing static catalog use karta hai; dev mode mein warning dikhti hai.
+- **Broken product/category image:** image Unsplash asset ID ya full URL ho sakti hai. Admin uploads signed Cloudinary URL use karte hain.
 - **Category blank/empty ya fill kam:** product `id` aur category/sub-category `productIds` exact match hone chahiye. Fill-in sirf same-parent sibling mappings se hota hai aur filters active hone par nahi hota.
 - **Hydration/storage mismatch:** `ShopStore` aur `AuthStore` browser `localStorage` client mount ke baad read karte hain. Stale demo state ho to relevant `mitra-shop-*` keys clear karke retest karein; storage errors console mein check karein.
 - **Build fail:** root par `npm install` aur `npm run build` chalayein. Tailwind setup/config is project mein present nahi hai; Tailwind commands assume na karein.
@@ -189,11 +190,10 @@ Leaf-only visual changes ke liye `LeafCategoryListing.jsx`, `ListingProductCard.
 
 - Repository source mein `TODO`/`FIXME` comments nahi mile.
 - Kaafi sub-categories mein empty `productIds` hain; current demo catalog sparse hai. Isliye har leaf ke liye four unique cards ya 12+ pagination data se guarantee nahi hoti.
-- Storefront auth, cart, wishlist, addresses aur orders browser-local demo state hain; backend sync nahi. Checkout payment explicitly simulated hai; pincode check sirf 6-digit format validate karta hai, courier lookup nahi.
+- Cart, wishlist, saved addresses aur legacy customer profile local storage mein rehte hain. New/legacy customer login database session sync karta hai; checkout orders MongoDB mein saved hote hain. Checkout payment simulated hai, payment gateway nahi hai.
 - Header search currently products section par scroll karta hai; query se product filtering nahi karta. Footer newsletter submit handler bhi data/API submit nahi karta.
 - `/account` ka current implementation demo customer data aur browser `localStorage` par based hai; real backend order lifecycle, payment integration aur server-side password/account management nahi hai.
 - Address geolocation third-party browser permission aur OpenStreetMap/Nominatim/network availability par depend karti hai. Reverse lookup aur map embed failure par manual address entry available rehti hai.
-- `dashboard/` mein sirf Express `/` aur `/api/health` routes mile; is backend ko Mitra Shop e-commerce API na samjhein. JWT/Cloudinary packages aur kuch sample env variables ke active use ko confirm karna baaki hai.
 - Main storefront test/lint scripts aur supported Node.js version package metadata mein defined nahi hain.
 - Live URL/status, Vercel settings, `#7c4ddb` token, local image dimensions, dashboard env-variable usage aur unknown-category 404 behavior: **TODO: confirm**.
 

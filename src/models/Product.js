@@ -1,0 +1,26 @@
+import mongoose from "mongoose";
+
+const productSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  description: { type: String, default: "" },
+  images: { type: [String], default: [] },
+  price: { type: Number, required: true, min: 0 },
+  mrp: { type: Number, default: null, min: 0 },
+  stock: { type: Number, default: 0, min: 0 },
+  category: { type: mongoose.Schema.Types.ObjectId, ref: "Category", default: null },
+  brand: { type: String, default: "" },
+  type: { type: String, enum: ["product", "project"], default: "product" },
+  level: { type: String, default: "" },
+  included: { type: [String], default: [] },
+  featured: { type: Boolean, default: false },
+  status: { type: String, enum: ["draft", "published"], default: "draft" },
+  rating: { type: Number, default: 0, min: 0, max: 5 },
+  reviews: { type: Number, default: 0, min: 0 },
+  badge: { type: String, default: "" },
+}, { timestamps: true });
+
+productSchema.index({ name: "text", slug: "text", brand: "text" });
+productSchema.index({ category: 1, status: 1, type: 1 });
+
+export default mongoose.models.Product || mongoose.model("Product", productSchema);

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { productImageUrl } from "./StorefrontData.jsx";
 
 const CATEGORY_TRUST_BADGES = [
   {
@@ -51,7 +52,7 @@ function CategoryTile({ subcategory }) {
           </svg>
         ) : (
           <img
-            src={`https://images.unsplash.com/${subcategory.image}?auto=format&fit=crop&w=560&q=85`}
+            src={productImageUrl(subcategory.image, 560, 85)}
             alt=""
             loading="lazy"
             onError={() => setImageUnavailable(true)}

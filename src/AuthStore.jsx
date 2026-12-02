@@ -364,7 +364,7 @@ export function AuthProvider({ children }) {
     unreadNotificationsCount: notifications.filter((n) => !n.read).length,
     supportRequests,
 
-    login({ identifier, password }) {
+    async login({ identifier, password }) {
       const cleanId = String(identifier || "").trim().toLowerCase();
       const cleanPhone = normalizePhone(identifier);
       const found = users.find(
@@ -373,17 +373,64 @@ export function AuthProvider({ children }) {
           (cleanPhone.length === 10 && normalizePhone(u.mobile) === cleanPhone)
       );
       if (!found) {
-        return { ok: false, error: "No account found with this email or mobile number." };
+        try {
+          const response = await fetch("/api/customer/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "login", identifier, password }),
+          });
+          const result = await response.json();
+          if (!response.ok) return { ok: false, error: result.error || "No account found with this email or mobile number." };
+          const remoteUser = {
+            id: result.customer.id,
+            fullName: result.customer.fullName,
+            email: result.customer.email,
+            mobile: result.customer.mobile,
+            passwordHash: btoa(password),
+            createdAt: new Date().toISOString(),
+            isDemo: false,
+          };
+          const nextUsers = [remoteUser, ...users];
+          writeJson(USERS_KEY, nextUsers);
+          setUsers(nextUsers);
+          writeJson(SESSION_KEY, { userId: remoteUser.id, signedInAt: new Date().toISOString() });
+          setSessionUserId(remoteUser.id);
+          return { ok: true, user: sanitizeUser(remoteUser) };
+        } catch (error) {
+          console.error("Could not sign in with the customer database:", error);
+          return { ok: false, error: "Customer sign-in is currently unavailable. Please try again." };
+        }
       }
       if (found.passwordHash !== btoa(password)) {
         return { ok: false, error: "Incorrect password. Please try again." };
       }
+      let syncWarning = "";
+      try {
+        const response = await fetch("/api/customer/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "legacy",
+            fullName: found.fullName,
+            email: found.email,
+            mobile: normalizePhone(found.mobile),
+            password,
+          }),
+        });
+        if (!response.ok) {
+          const result = await response.json();
+          syncWarning = result.error || "Order sync is currently unavailable.";
+        }
+      } catch (error) {
+        console.error("Could not sync customer login with the server:", error);
+        syncWarning = "Signed in on this device; server-side order sync is unavailable.";
+      }
       writeJson(SESSION_KEY, { userId: found.id, signedInAt: new Date().toISOString() });
       setSessionUserId(found.id);
-      return { ok: true, user: sanitizeUser(found) };
+      return { ok: true, user: sanitizeUser(found), warning: syncWarning };
     },
 
-    signup({ fullName, email, mobile, password }) {
+    async signup({ fullName, email, mobile, password }) {
       const cleanEmail = String(email || "").trim().toLowerCase();
       const cleanMobile = normalizePhone(mobile);
       const exists = users.some(
@@ -393,6 +440,28 @@ export function AuthProvider({ children }) {
       );
       if (exists) {
         return { ok: false, error: "An account with this email or mobile number already exists." };
+      }
+      let syncWarning = "";
+      try {
+        const response = await fetch("/api/customer/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "signup",
+            fullName: fullName.trim(),
+            email: cleanEmail,
+            mobile: cleanMobile,
+            password,
+          }),
+        });
+        if (!response.ok && response.status !== 503) {
+          const result = await response.json();
+          return { ok: false, error: result.error || "Could not create the account." };
+        }
+        if (response.status === 503) syncWarning = "Account is saved on this device; server-side order sync is unavailable.";
+      } catch (error) {
+        console.error("Could not sync customer signup with the server:", error);
+        syncWarning = "Account is saved on this device; server-side order sync is unavailable.";
       }
       const newUser = {
         id: `user-${Date.now().toString(36)}`,
@@ -423,7 +492,7 @@ export function AuthProvider({ children }) {
 
       writeJson(SESSION_KEY, { userId: newUser.id, signedInAt: new Date().toISOString() });
       setSessionUserId(newUser.id);
-      return { ok: true, user: sanitizeUser(newUser) };
+      return { ok: true, user: sanitizeUser(newUser), warning: syncWarning };
     },
 
     findAccountForReset(identifier) {
@@ -460,6 +529,9 @@ export function AuthProvider({ children }) {
     },
 
     logout() {
+      fetch("/api/customer/auth/logout", { method: "POST" }).catch((error) => {
+        console.error("Could not clear the server customer session:", error);
+      });
       try {
         window.localStorage.removeItem(SESSION_KEY);
       } catch {
@@ -488,10 +560,20 @@ export function AuthProvider({ children }) {
       );
       writeJson(USERS_KEY, nextUsers);
       setUsers(nextUsers);
+      fetch("/api/customer/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName: fullName.trim(), email: cleanEmail, mobile: cleanMobile }),
+      }).then(async (response) => {
+        if (!response.ok && response.status !== 401) {
+          const result = await response.json();
+          console.error("Could not sync customer profile:", result.error);
+        }
+      }).catch((error) => console.error("Could not sync customer profile:", error));
       return { ok: true };
     },
 
-    changePassword({ currentPassword, newPassword }) {
+    async changePassword({ currentPassword, newPassword }) {
       if (!currentUserRaw) return { ok: false, error: "Not signed in." };
       if (currentUserRaw.passwordHash !== btoa(currentPassword)) {
         return { ok: false, error: "Current password is incorrect." };
@@ -504,6 +586,19 @@ export function AuthProvider({ children }) {
       );
       writeJson(USERS_KEY, nextUsers);
       setUsers(nextUsers);
+      try {
+        const response = await fetch("/api/customer/password", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ currentPassword, newPassword }),
+        });
+        if (!response.ok && response.status !== 401) {
+          const result = await response.json();
+          return { ok: false, error: result.error || "Could not update the server password." };
+        }
+      } catch (error) {
+        console.error("Could not sync customer password:", error);
+      }
       return { ok: true };
     },
 

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useAuth } from "./AuthStore.jsx";
+import { productImageUrl } from "./StorefrontData.jsx";
 
 const TABS = [
   { id: "overview", label: "Overview" },
@@ -31,7 +32,7 @@ const money = (amount) => `₹${Number(amount || 0).toLocaleString("en-IN")}`;
 const imageUrl = (image) => {
   if (!image) return "";
   if (/^https?:\/\//i.test(image)) return image;
-  return `https://images.unsplash.com/${image}?auto=format&fit=crop&w=144&q=80`;
+  return productImageUrl(image, 144, 80);
 };
 
 function formatDate(date) {
@@ -184,6 +185,7 @@ export default function CustomerDashboard() {
   const [profileMessage, setProfileMessage] = useState("");
   const [passwordDraft, setPasswordDraft] = useState({ current: "", next: "", confirm: "" });
   const [passwordMessage, setPasswordMessage] = useState("");
+  const [databaseOrders, setDatabaseOrders] = useState(null);
 
   useEffect(() => {
     if (hydrated && !isAuthenticated) router.replace("/login?redirect=/account");
@@ -196,12 +198,37 @@ export default function CustomerDashboard() {
     }
   }, [user]);
 
+  useEffect(() => {
+    if (!hydrated || !isAuthenticated) return;
+    let active = true;
+    const loadOrders = () => {
+      fetch("/api/orders", { cache: "no-store" })
+        .then(async (response) => {
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "Could not load your orders.");
+          if (active) setDatabaseOrders(result.items || []);
+        })
+        .catch((error) => {
+          console.error("Could not load customer orders from the database:", error);
+          if (active) setDatabaseOrders(null);
+        });
+    };
+    loadOrders();
+    window.addEventListener("focus", loadOrders);
+    const interval = window.setInterval(loadOrders, 30000);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", loadOrders);
+      window.clearInterval(interval);
+    };
+  }, [hydrated, isAuthenticated, user?.id]);
+
   const actualOrders = useMemo(
-    () => orders
+    () => (databaseOrders ?? orders)
       .filter((order) => !order.isDemo)
       .slice()
       .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()),
-    [orders],
+    [orders, databaseOrders],
   );
   const activeOrders = actualOrders.filter((order) => !["Delivered", "Cancelled"].includes(orderStatus(order))).length;
   const defaultAddress = addresses.find((address) => address.isDefault) || addresses[0] || null;
@@ -309,7 +336,7 @@ export default function CustomerDashboard() {
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
   }
 
-  function saveProfile(event) {
+  async function saveProfile(event) {
     event.preventDefault();
     setProfileMessage("");
     if (profileName.trim().length < 2) {
@@ -320,11 +347,11 @@ export default function CustomerDashboard() {
       setProfileMessage("Enter a valid 10-digit phone number.");
       return;
     }
-    const result = updateProfile({ fullName: profileName.trim(), email: user.email, mobile: profilePhone });
+    const result = await updateProfile({ fullName: profileName.trim(), email: user.email, mobile: profilePhone });
     setProfileMessage(result?.ok ? "Profile changes saved." : result?.error || "Profile could not be saved.");
   }
 
-  function savePassword(event) {
+  async function savePassword(event) {
     event.preventDefault();
     setPasswordMessage("");
     if (passwordDraft.next.length < 6) {
@@ -335,7 +362,7 @@ export default function CustomerDashboard() {
       setPasswordMessage("New passwords do not match.");
       return;
     }
-    const result = changePassword({ currentPassword: passwordDraft.current, newPassword: passwordDraft.next });
+    const result = await changePassword({ currentPassword: passwordDraft.current, newPassword: passwordDraft.next });
     if (!result?.ok) {
       setPasswordMessage(result?.error || "Password could not be changed.");
       return;

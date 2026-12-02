@@ -1,8 +1,11 @@
 import ShopPage from "../../../src/ShopPages.jsx";
+import { loadStorefrontCatalog } from "../../../src/lib/storefrontCatalog.js";
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  return { title: `${slug.replaceAll("-", " ")} — Mitra Shop` };
+  const catalog = await loadStorefrontCatalog();
+  const product = catalog.products.find((item) => item.id === slug);
+  return { title: `${product?.name || slug.replaceAll("-", " ")} — Mitra Shop`, description: product?.description || undefined };
 }
 
 export default async function ProductPage({ params }) {
