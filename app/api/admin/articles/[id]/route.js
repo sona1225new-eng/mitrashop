@@ -5,6 +5,22 @@ import { articleSchema } from "../../../../../src/lib/adminSchemas.js";
 import { databaseError, readJson, validationError } from "../../../../../src/lib/http.js";
 import Article from "../../../../../src/models/Article.js";
 import mongoose from "mongoose";
+import { sanitizeArticleContent } from "../../../../../src/lib/articleContent.js";
+
+export async function GET(_request, context) {
+  const authError = await requireAdminApi();
+  if (authError) return authError;
+  try {
+    await connectToDatabase();
+    const { id } = await context.params;
+    if (!mongoose.isValidObjectId(id)) return Response.json({ error: "Invalid article id." }, { status: 400 });
+    const item = await Article.findById(id).lean();
+    if (!item) return Response.json({ error: "Article not found." }, { status: 404 });
+    return Response.json({ item: { ...item, content: sanitizeArticleContent(item.content) } });
+  } catch (error) {
+    return databaseError(error);
+  }
+}
 
 export async function PATCH(request, context) {
   const authError = await requireAdminApi();
@@ -13,6 +29,10 @@ export async function PATCH(request, context) {
   if (bodyError) return Response.json({ error: bodyError }, { status: 400 });
   const parsed = articleSchema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
+  parsed.data.content = sanitizeArticleContent(parsed.data.content);
+  if (!parsed.data.content.replace(/<[^>]*>/g, "").trim()) {
+    return Response.json({ error: "Article content cannot be empty." }, { status: 400 });
+  }
   try {
     await connectToDatabase();
     const { id } = await context.params;

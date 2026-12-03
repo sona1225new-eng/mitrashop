@@ -25,7 +25,7 @@ function ArticleCard({ article }) {
       <div className="journal-card__body">
         <span className="journal-card__type">{article.type === "tutorial" ? "TUTORIAL" : "BLOG"}</span>
         <h2><Link href={`/blog/${article.slug}`}>{article.title}</Link></h2>
-        <p>{article.excerpt || article.content?.slice(0, 180)}</p>
+        <p>{article.excerpt || article.content?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180)}</p>
         <div><small>{dateText(article.createdAt)}</small><Link href={`/blog/${article.slug}`}>Read article →</Link></div>
       </div>
     </article>
@@ -90,7 +90,7 @@ export function BlogArticlePage({ slug }) {
             <article className="journal-article">
               <header><span className="journal-card__type">{article.type === "tutorial" ? "TUTORIAL" : "BLOG"}</span><h1>{article.title}</h1>{article.excerpt && <p>{article.excerpt}</p>}<small>By {article.author || "Mitra Shop"}{article.createdAt ? ` · ${dateText(article.createdAt)}` : ""}</small></header>
               {article.coverImage && <img className="journal-article__cover" src={article.coverImage} alt="" />}
-              <div className="journal-article__content">{article.content.split(/\n\s*\n/).map((paragraph, index) => paragraph.trim() && <p key={index}>{paragraph.trim()}</p>)}</div>
+              <div className="journal-article__content" dangerouslySetInnerHTML={{ __html: article.content }} />
               <Link className="journal-back-link" href="/blog">← Back to all articles</Link>
             </article>
           )}

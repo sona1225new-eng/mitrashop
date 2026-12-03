@@ -4,6 +4,7 @@ import { revalidateStorefront } from "../../../../src/lib/revalidateStorefront.j
 import { articleSchema } from "../../../../src/lib/adminSchemas.js";
 import { databaseError, readJson, validationError } from "../../../../src/lib/http.js";
 import Article from "../../../../src/models/Article.js";
+import { sanitizeArticleContent } from "../../../../src/lib/articleContent.js";
 
 export async function GET(request) {
   const authError = await requireAdminApi();
@@ -28,7 +29,12 @@ export async function GET(request) {
       Article.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       Article.countDocuments(filter),
     ]);
-    return Response.json({ items, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
+    return Response.json({
+      items: items.map((item) => ({ ...item, content: sanitizeArticleContent(item.content) })),
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / limit)),
+    });
   } catch (error) {
     return databaseError(error);
   }
@@ -41,6 +47,10 @@ export async function POST(request) {
   if (bodyError) return Response.json({ error: bodyError }, { status: 400 });
   const parsed = articleSchema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
+  parsed.data.content = sanitizeArticleContent(parsed.data.content);
+  if (!parsed.data.content.replace(/<[^>]*>/g, "").trim()) {
+    return Response.json({ error: "Article content cannot be empty." }, { status: 400 });
+  }
   try {
     await connectToDatabase();
     const item = await Article.create(parsed.data);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { adminLoginSchema, articleSchema, categorySchema, productSchema } from "./lib/adminSchemas.js";
 
@@ -383,43 +383,283 @@ function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
   );
 }
 
-function ArticleEditor({ item, onClose, onSaved, notify }) {
-  const [form, setForm] = useState(item ? { ...emptyArticle(), ...item } : emptyArticle());
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  function update(field, value) { setForm((current) => ({ ...current, [field]: value })); }
-  async function submit(event) {
+const editorToolbar = [
+  ["bold", "Bold", "B"],
+  ["italic", "Italic", "I"],
+  ["formatBlock", "Heading 2", "H2", "<h2>"],
+  ["formatBlock", "Heading 3", "H3", "<h3>"],
+  ["insertUnorderedList", "Bulleted list", "• List"],
+  ["insertOrderedList", "Numbered list", "1. List"],
+  ["formatBlock", "Quote", "“ Quote", "<blockquote>"],
+  ["inlineCode", "Inline code", "</>"],
+];
+
+function RichTextEditor({ initialContent, onChange }) {
+  const editorRef = useRef(null);
+  const savedRange = useRef(null);
+  const [codeWidgetOpen, setCodeWidgetOpen] = useState(false);
+  const [codeLanguage, setCodeLanguage] = useState("javascript");
+  const [codeSnippet, setCodeSnippet] = useState("");
+
+  useEffect(() => {
+    if (editorRef.current) editorRef.current.innerHTML = initialContent || "";
+  }, []);
+
+  function rememberSelection(event) {
     event.preventDefault();
-    const parsed = articleSchema.safeParse(form);
-    if (!parsed.success) { setError(parsed.error.issues[0]?.message || "Please correct the form."); return; }
-    setBusy(true); setError("");
-    try {
-      await api(item ? `/api/admin/articles/${item._id}` : "/api/admin/articles", {
-        method: item ? "PATCH" : "POST", body: JSON.stringify(parsed.data),
-      });
-      notify(item ? "Article updated." : "Article created.", "success");
-      onSaved();
-    } catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+    const selection = window.getSelection();
+    if (selection?.rangeCount && editorRef.current?.contains(selection.anchorNode)) {
+      savedRange.current = selection.getRangeAt(0).cloneRange();
+    }
   }
+
+  function restoreSelection() {
+    const selection = window.getSelection();
+    if (!selection || !savedRange.current) return false;
+    editorRef.current?.focus();
+    selection.removeAllRanges();
+    selection.addRange(savedRange.current);
+    return true;
+  }
+
+  function runCommand(command, value) {
+    restoreSelection();
+    if (command === "inlineCode") {
+      const selection = window.getSelection();
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      if (range && !range.collapsed) {
+        const code = document.createElement("code");
+        code.append(range.extractContents());
+        range.insertNode(code);
+        range.setStartAfter(code);
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      } else {
+        document.execCommand("insertHTML", false, "<code>code</code>");
+      }
+    } else {
+      document.execCommand(command, false, value);
+    }
+    onChange(editorRef.current?.innerHTML || "");
+    editorRef.current?.focus();
+  }
+
+  function insertCodeBlock() {
+    if (!codeSnippet.trim()) return;
+    restoreSelection();
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (!range) return;
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    code.className = `language-${codeLanguage}`;
+    code.textContent = codeSnippet;
+    pre.append(code);
+    range.deleteContents();
+    range.insertNode(pre);
+    const paragraph = document.createElement("p");
+    paragraph.append(document.createElement("br"));
+    pre.after(paragraph);
+    range.setStart(paragraph, 0);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    savedRange.current = range.cloneRange();
+    setCodeSnippet("");
+    setCodeWidgetOpen(false);
+    onChange(editorRef.current?.innerHTML || "");
+    editorRef.current?.focus();
+  }
+
   return (
-    <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <form className="admin-modal admin-modal--wide" onSubmit={submit}>
-        <div className="admin-modal__heading"><div><span className="admin-eyebrow">JOURNAL &amp; LEARNING</span><h2>{item ? "Edit article" : "Write an article"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close">×</button></div>
-        {error && <p className="admin-form-error" role="alert">{error}</p>}
-        <div className="admin-form-grid">
-          <label className="admin-field">Title<input value={form.title} onChange={(event) => { update("title", event.target.value); if (!item) update("slug", slugify(event.target.value)); }} required /></label>
-          <label className="admin-field">Slug<input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></label>
-          <label className="admin-field">Article type<select value={form.type} onChange={(event) => update("type", event.target.value)}><option value="blog">Blog</option><option value="tutorial">Tutorial</option></select></label>
-          <label className="admin-field">Status<select value={form.status} onChange={(event) => update("status", event.target.value)}><option value="draft">Draft</option><option value="published">Published</option></select></label>
-          <label className="admin-field">Author<input value={form.author} onChange={(event) => update("author", event.target.value)} placeholder="Mitra Shop" /></label>
-          <label className="admin-field">Cover image URL<input type="url" value={form.coverImage} onChange={(event) => update("coverImage", event.target.value)} placeholder="https://…" /></label>
-          <label className="admin-field admin-field--full">Excerpt<textarea rows="2" maxLength="600" value={form.excerpt} onChange={(event) => update("excerpt", event.target.value)} placeholder="A short summary shown on article cards." /></label>
-          <label className="admin-field admin-field--full">Article content<textarea rows="12" value={form.content} onChange={(event) => update("content", event.target.value)} required /><small>Plain text; separate paragraphs with a blank line.</small></label>
+    <div className="article-rich-editor">
+      <div className="article-editor-toolbar" role="toolbar" aria-label="Article formatting">
+        {editorToolbar.map(([command, label, text, value], index) => (
+          <button key={`${command}-${index}`} type="button" title={label} aria-label={label} onMouseDown={rememberSelection} onClick={() => runCommand(command, value)}>
+            {text}
+          </button>
+        ))}
+        <button type="button" className={codeWidgetOpen ? "is-selected" : ""} aria-expanded={codeWidgetOpen} onMouseDown={rememberSelection} onClick={() => setCodeWidgetOpen((open) => !open)}>＋ Code block</button>
+      </div>
+      {codeWidgetOpen && (
+        <div className="article-code-widget">
+          <label className="admin-field">Language
+            <select value={codeLanguage} onChange={(event) => setCodeLanguage(event.target.value)}>
+              {["javascript", "typescript", "python", "html", "css", "bash", "json", "sql", "text"].map((language) => <option key={language} value={language}>{language}</option>)}
+            </select>
+          </label>
+          <label className="admin-field">Code snippet<textarea rows="5" value={codeSnippet} onChange={(event) => setCodeSnippet(event.target.value)} placeholder={"function hello() {\n  console.log('Hello, world!');\n}"} /></label>
+          <button type="button" className="admin-button admin-button--primary" disabled={!codeSnippet.trim()} onClick={insertCodeBlock}>Insert code block</button>
         </div>
-        <div className="admin-modal__actions"><button type="button" className="admin-button admin-button--secondary" onClick={onClose}>Cancel</button><button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? "Saving…" : "Save article"}</button></div>
-      </form>
+      )}
+      <div
+        ref={editorRef}
+        className="article-rich-editor__canvas"
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        aria-label="Article content"
+        aria-multiline="true"
+        data-placeholder="Start writing your article…"
+        onInput={(event) => onChange(event.currentTarget.innerHTML)}
+        onKeyUp={() => {
+          const selection = window.getSelection();
+          if (selection?.rangeCount && editorRef.current?.contains(selection.anchorNode)) savedRange.current = selection.getRangeAt(0).cloneRange();
+        }}
+        onMouseUp={() => {
+          const selection = window.getSelection();
+          if (selection?.rangeCount && editorRef.current?.contains(selection.anchorNode)) savedRange.current = selection.getRangeAt(0).cloneRange();
+        }}
+        onPaste={(event) => {
+          event.preventDefault();
+          document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+        }}
+      />
+      <div className="article-editor-footer"><span>Formatting is preserved in the published article.</span><span>{editorRef.current?.innerText?.length || 0} characters</span></div>
     </div>
+  );
+}
+
+export function AdminArticleEditor({ id = null }) {
+  const router = useRouter();
+  const [articleId, setArticleId] = useState(id);
+  const [form, setForm] = useState(emptyArticle());
+  const [loading, setLoading] = useState(Boolean(articleId));
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [editorKey, setEditorKey] = useState(0);
+
+  useEffect(() => {
+    if (!articleId) return;
+    let active = true;
+    api(`/api/admin/articles/${articleId}`)
+      .then(({ item }) => {
+        if (!active) return;
+        setForm({ ...emptyArticle(), ...item });
+        setEditorKey((key) => key + 1);
+        setDirty(false);
+      })
+      .catch((err) => { if (active) setError(err.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [articleId]);
+
+  useEffect(() => {
+    const warnBeforeLeave = (event) => {
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeLeave);
+    return () => window.removeEventListener("beforeunload", warnBeforeLeave);
+  }, [dirty]);
+
+  function update(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+    setDirty(true);
+    setMessage("");
+  }
+
+  async function save(status) {
+    const nextForm = { ...form, status };
+    const parsed = articleSchema.safeParse(nextForm);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message || "Please correct the highlighted article details.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await api(articleId ? `/api/admin/articles/${articleId}` : "/api/admin/articles", {
+        method: articleId ? "PATCH" : "POST",
+        body: JSON.stringify(parsed.data),
+      });
+      setForm({ ...emptyArticle(), ...result.item });
+      setDirty(false);
+      setMessage(status === "published" ? "Article published successfully." : "Draft saved successfully.");
+      if (!articleId) {
+        setArticleId(result.item._id);
+        router.replace(`/admin/articles/${result.item._id}/edit`);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) return <div className="admin-loading"><span className="admin-spinner" /> Loading article…</div>;
+
+  return (
+    <form className="article-writing-page" onSubmit={(event) => { event.preventDefault(); save(form.status); }}>
+      <div className="article-writing-header">
+        <div>
+          <a className="article-back-link" href="/admin/articles">← All articles</a>
+          <span className="admin-eyebrow">JOURNAL &amp; LEARNING</span>
+          <h2>{articleId ? "Edit article" : "Write an article"}</h2>
+        </div>
+        <div className="article-writing-actions">
+          <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => save("draft")}>{busy ? "Saving…" : "Save draft"}</button>
+          <button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? "Saving…" : form.status === "published" ? "Update article" : "Publish"}</button>
+        </div>
+      </div>
+      {error && <p className="admin-form-error" role="alert">{error}</p>}
+      {message && <p className="admin-notice article-editor-success" role="status">{message}</p>}
+      <div className="article-writing-layout">
+        <div className="article-writing-main">
+          <section className="admin-panel article-details-panel">
+            <label className="admin-field">Article title
+              <input className="article-title-input" value={form.title} onChange={(event) => {
+                const title = event.target.value;
+                setForm((current) => ({
+                  ...current,
+                  title,
+                  slug: !articleId && (!current.slug || current.slug === slugify(current.title)) ? slugify(title) : current.slug,
+                }));
+                setDirty(true);
+              }} placeholder="Give your article a clear, engaging title" required />
+            </label>
+            <label className="admin-field">URL slug
+              <div className="article-slug-field"><span>/blog/</span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></div>
+            </label>
+          </section>
+          <section className="admin-panel article-content-panel">
+            <div className="admin-panel__heading"><div><h3>Article content</h3><p>Write with headings, lists, quotes, and formatted code.</p></div></div>
+            <RichTextEditor key={editorKey} initialContent={form.content} onChange={(content) => update("content", content)} />
+          </section>
+          <section className="admin-panel">
+            <label className="admin-field">Excerpt
+              <textarea rows="3" maxLength="600" value={form.excerpt} onChange={(event) => update("excerpt", event.target.value)} placeholder="A short summary shown on article cards." />
+              <small>{form.excerpt.length}/600 characters</small>
+            </label>
+          </section>
+        </div>
+        <aside className="article-writing-sidebar">
+          <section className="admin-panel">
+            <div className="admin-panel__heading"><div><h3>Publish</h3><p>Control where this article appears.</p></div></div>
+            <div className="article-status-line"><span>Status</span><StatusPill status={form.status} /></div>
+            <label className="admin-field">Content type
+              <select value={form.type} onChange={(event) => update("type", event.target.value)}><option value="blog">Blog post</option><option value="tutorial">Tutorial</option></select>
+            </label>
+            <label className="admin-field">Author
+              <input value={form.author} onChange={(event) => update("author", event.target.value)} placeholder="Mitra Shop" />
+            </label>
+            {form.status === "published" && form.slug && <a className="admin-text-link" href={`/blog/${form.slug}`} target="_blank" rel="noreferrer">View published article ↗</a>}
+          </section>
+          <section className="admin-panel">
+            <div className="admin-panel__heading"><div><h3>Featured image</h3><p>Use a public image URL.</p></div></div>
+            <label className="admin-field">Image URL
+              <input type="url" value={form.coverImage} onChange={(event) => update("coverImage", event.target.value)} placeholder="https://…" />
+            </label>
+            {form.coverImage && <img className="article-cover-preview" src={form.coverImage} alt="Article cover preview" />}
+          </section>
+        </aside>
+      </div>
+    </form>
   );
 }
 
@@ -428,12 +668,12 @@ function ProductsPage({ type, notify }) {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [editor, setEditor] = useState(undefined);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
-  const [editor, setEditor] = useState(undefined);
   const title = type === "project" ? "Ready-made projects" : "Products";
 
   async function load() {
@@ -530,7 +770,6 @@ function ArticlesPage({ notify }) {
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
-  const [editor, setEditor] = useState(undefined);
   async function load() {
     setLoading(true); setError("");
     try {
@@ -558,7 +797,7 @@ function ArticlesPage({ notify }) {
   }
   return (
     <>
-      <SectionHeading title="Blogs & tutorials" description="Write, publish, and manage journal articles and step-by-step tutorials." action={<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>＋ Write article</button>} />
+      <SectionHeading title="Blogs & tutorials" description="Write, publish, and manage journal articles and step-by-step tutorials." action={<a className="admin-button admin-button--primary" href="/admin/articles/new">＋ Write article</a>} />
       <section className="admin-panel">
         <div className="admin-toolbar">
           <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search title or slug…" /></label>
@@ -571,11 +810,10 @@ function ArticlesPage({ notify }) {
           <td data-label="Type">{item.type === "tutorial" ? "Tutorial" : "Blog"}</td>
           <td data-label="Updated">{dateText(item.updatedAt)}</td>
           <td data-label="Status"><StatusPill status={item.status} /></td>
-          <td data-label="Actions"><div className="admin-row-actions"><button type="button" onClick={() => setEditor(item)}>Edit</button><button type="button" onClick={() => toggleStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button>{item.status === "published" && <a href={`/blog/${item.slug}`} target="_blank" rel="noreferrer">View</a>}<button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
+          <td data-label="Actions"><div className="admin-row-actions"><a href={`/admin/articles/${item._id}/edit`}>Edit</a><button type="button" onClick={() => toggleStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button>{item.status === "published" && <a href={`/blog/${item.slug}`} target="_blank" rel="noreferrer">View</a>}<button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
         </tr>)} emptyText="Create a blog or tutorial to get started." />}
         {!loading && pages > 1 && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
-      {editor !== undefined && <ArticleEditor item={editor} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); load(); }} notify={notify} />}
     </>
   );
 }
