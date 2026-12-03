@@ -578,7 +578,9 @@
   gap: 3px 8px;
 }
 
-.admin-row-actions button {
+.admin-row-actions button,
+.admin-row-actions a {
+  display: inline-block;
   padding: 3px 0;
   border: 0;
   background: transparent;
@@ -587,6 +589,7 @@
   font: inherit;
   font-size: 10px;
   font-weight: 750;
+  text-decoration: none;
 }
 
 .admin-row-actions button.is-danger {

@@ -540,11 +540,11 @@ function Hero() {
   );
 }
 
-function SectionHeading({ eyebrow, title, link = "View all" }) {
+function SectionHeading({ eyebrow, title, link = "View all", linkHref = "#products" }) {
   return (
     <div className="l2-section-heading">
       <div>{eyebrow && <p>{eyebrow}</p>}<h2>{title}</h2></div>
-      <a href="#products">{link} <Icon name="arrow" /></a>
+      <a href={linkHref}>{link} <Icon name="arrow" /></a>
     </div>
   );
 }
@@ -701,15 +701,38 @@ function PromoSlider() {
 }
 
 function BlogsAndTutorials() {
+  const [articles, setArticles] = useState(null);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/articles?limit=100", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+        if (active) setArticles(result.items || []);
+      })
+      .catch((error) => console.warn("Could not load journal articles:", error.message));
+    return () => { active = false; };
+  }, []);
+  const articleBlogs = articles?.filter((article) => article.type === "blog") || [];
+  const articleTutorials = articles?.filter((article) => article.type === "tutorial") || [];
+  const displayedBlogs = articleBlogs.length
+    ? articleBlogs.slice(0, 3).map((article) => ({ ...article, tag: "BLOG" }))
+    : blogs.map(([title, excerpt, tag, image]) => ({ title, excerpt, tag, image }));
+  const displayedTutorials = articleTutorials.length
+    ? articleTutorials.slice(0, 4)
+    : tutorials;
   return (
     <>
-      <section className="l2-section l2-blogs">
+      <section className="l2-section l2-blogs" id="blogs">
         <div className="l2-shell">
-          <SectionHeading eyebrow="FROM THE JOURNAL" title="Latest blogs" />
+          <SectionHeading eyebrow="FROM THE JOURNAL" title="Latest blogs" link="All articles" linkHref="/blog" />
           <div className="l2-blog-grid">
-            {blogs.map(([title, text, tag, image]) => (
-              <article key={title}><a href="#tutorials"><img src={imageUrl(image, 800)} alt="" loading="lazy" /></a><div><span>{tag}</span><h3><a href="#tutorials">{title}</a></h3><p>{text}</p><a href="#tutorials">Read article <Icon name="arrow" /></a></div></article>
-            ))}
+            {displayedBlogs.map((article) => {
+              const href = article.slug ? `/blog/${article.slug}` : "#tutorials";
+              return (
+                <article key={article.slug || article.title}><a href={href}><img src={article.coverImage || imageUrl(article.image || "photo-1518770660439-4636190af475", 800)} alt="" loading="lazy" /></a><div><span>{article.tag || "BLOG"}</span><h3><a href={href}>{article.title}</a></h3><p>{article.excerpt || article.text || article.content?.slice(0, 150)}</p><a href={href}>Read article <Icon name="arrow" /></a></div></article>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -717,12 +740,12 @@ function BlogsAndTutorials() {
         <div className="l2-shell">
           <div className="l2-tutorials__header">
             <div><p>LEARN &amp; MAKE</p><h2>Tutorials</h2></div>
-            <a href="https://learn.adafruit.com/" target="_blank" rel="noreferrer">View All <HeaderIcon name="right" /></a>
+            <a href={articleTutorials.length ? "/blog" : "https://learn.adafruit.com/"} target={articleTutorials.length ? undefined : "_blank"} rel={articleTutorials.length ? undefined : "noreferrer"}>View All <HeaderIcon name="right" /></a>
           </div>
           <div className="l2-tutorial-grid">
-            {tutorials.map((tutorial) => (
-              <a className="l2-tutorial-card" href={tutorial.href} target="_blank" rel="noreferrer" key={tutorial.title}>
-                <span className="l2-tutorial-card__image"><img src={imageUrl(tutorial.image, 720)} alt="" loading="lazy" /></span>
+            {displayedTutorials.map((tutorial) => (
+              <a className="l2-tutorial-card" href={tutorial.slug ? `/blog/${tutorial.slug}` : tutorial.href} target={tutorial.slug ? undefined : "_blank"} rel={tutorial.slug ? undefined : "noreferrer"} key={tutorial.slug || tutorial.title}>
+                <span className="l2-tutorial-card__image"><img src={tutorial.coverImage || imageUrl(tutorial.image || "photo-1518770660439-4636190af475", 720)} alt="" loading="lazy" /></span>
                 <h3>{tutorial.title}</h3>
               </a>
             ))}
@@ -741,7 +764,7 @@ export function Footer() {
           <div className="l2-footer__brand"><Brand /><p>Technology, components and guidance for curious minds across India.</p><a href="mailto:hello@mitrashop.in">hello@mitrashop.in</a></div>
           <div><h3>Shop</h3><a href="#categories">Development Boards</a><a href="#categories">Components</a><a href="#categories">Sensors</a><a href="#categories">Robotics</a><a href="#categories">Tools & Equipment</a></div>
           <div><h3>Help</h3><a href="#support">Shipping</a><a href="#support">Returns</a><a href="#support">Track order</a><a href="#support">Contact us</a><a href="#support">FAQs</a></div>
-          <div><h3>Company</h3><a href="#top">About Mitra Shop</a><a href="#tutorials">Project inspiration</a><a href="#blogs">Journal</a><a href="#support">Privacy</a><a href="#support">Terms</a></div>
+          <div><h3>Company</h3><a href="#top">About Mitra Shop</a><a href="#tutorials">Project inspiration</a><a href="/blog">Journal</a><a href="#support">Privacy</a><a href="#support">Terms</a></div>
           <div className="l2-footer__newsletter"><h3>Stay curious</h3><p>Get project ideas and occasional shop updates.</p><form onSubmit={(event) => event.preventDefault()}><input type="email" placeholder="Email address" aria-label="Email address" /><button type="submit" aria-label="Subscribe">→</button></form></div>
         </div>
         <div className="l2-footer__bottom"><span>© {new Date().getFullYear()} Mitra Shop. All rights reserved.</span><div><a href="#top">Instagram</a><a href="#top">YouTube</a><a href="#top">LinkedIn</a></div></div>

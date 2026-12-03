@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { adminLoginSchema, categorySchema, productSchema } from "./lib/adminSchemas.js";
+import { adminLoginSchema, articleSchema, categorySchema, productSchema } from "./lib/adminSchemas.js";
 
 const navigation = [
   ["dashboard", "Overview", "▦", "/admin"],
@@ -10,6 +10,7 @@ const navigation = [
   ["inventory", "Inventory", "◫", "/admin/inventory"],
   ["projects", "Ready-made projects", "◇", "/admin/projects"],
   ["categories", "Categories", "▤", "/admin/categories"],
+  ["articles", "Blogs & tutorials", "▧", "/admin/articles"],
   ["orders", "Orders", "▧", "/admin/orders"],
   ["customers", "Customers", "♙", "/admin/customers"],
   ["analytics", "Analytics", "⌁", "/admin/analytics"],
@@ -240,6 +241,7 @@ const emptyProduct = (type = "product") => ({
   included: [], featured: false, status: "draft", rating: 0, reviews: 0, badge: "",
 });
 const emptyCategory = () => ({ name: "", slug: "", parent: null, image: "", description: "", order: 0, active: true });
+const emptyArticle = () => ({ title: "", slug: "", type: "blog", excerpt: "", content: "", coverImage: "", author: "", status: "draft" });
 
 function flattenCategories(categories, depth = 0, result = []) {
   categories.forEach((category) => {
@@ -381,6 +383,46 @@ function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
   );
 }
 
+function ArticleEditor({ item, onClose, onSaved, notify }) {
+  const [form, setForm] = useState(item ? { ...emptyArticle(), ...item } : emptyArticle());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  function update(field, value) { setForm((current) => ({ ...current, [field]: value })); }
+  async function submit(event) {
+    event.preventDefault();
+    const parsed = articleSchema.safeParse(form);
+    if (!parsed.success) { setError(parsed.error.issues[0]?.message || "Please correct the form."); return; }
+    setBusy(true); setError("");
+    try {
+      await api(item ? `/api/admin/articles/${item._id}` : "/api/admin/articles", {
+        method: item ? "PATCH" : "POST", body: JSON.stringify(parsed.data),
+      });
+      notify(item ? "Article updated." : "Article created.", "success");
+      onSaved();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <form className="admin-modal admin-modal--wide" onSubmit={submit}>
+        <div className="admin-modal__heading"><div><span className="admin-eyebrow">JOURNAL &amp; LEARNING</span><h2>{item ? "Edit article" : "Write an article"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close">×</button></div>
+        {error && <p className="admin-form-error" role="alert">{error}</p>}
+        <div className="admin-form-grid">
+          <label className="admin-field">Title<input value={form.title} onChange={(event) => { update("title", event.target.value); if (!item) update("slug", slugify(event.target.value)); }} required /></label>
+          <label className="admin-field">Slug<input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></label>
+          <label className="admin-field">Article type<select value={form.type} onChange={(event) => update("type", event.target.value)}><option value="blog">Blog</option><option value="tutorial">Tutorial</option></select></label>
+          <label className="admin-field">Status<select value={form.status} onChange={(event) => update("status", event.target.value)}><option value="draft">Draft</option><option value="published">Published</option></select></label>
+          <label className="admin-field">Author<input value={form.author} onChange={(event) => update("author", event.target.value)} placeholder="Mitra Shop" /></label>
+          <label className="admin-field">Cover image URL<input type="url" value={form.coverImage} onChange={(event) => update("coverImage", event.target.value)} placeholder="https://…" /></label>
+          <label className="admin-field admin-field--full">Excerpt<textarea rows="2" maxLength="600" value={form.excerpt} onChange={(event) => update("excerpt", event.target.value)} placeholder="A short summary shown on article cards." /></label>
+          <label className="admin-field admin-field--full">Article content<textarea rows="12" value={form.content} onChange={(event) => update("content", event.target.value)} required /><small>Plain text; separate paragraphs with a blank line.</small></label>
+        </div>
+        <div className="admin-modal__actions"><button type="button" className="admin-button admin-button--secondary" onClick={onClose}>Cancel</button><button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? "Saving…" : "Save article"}</button></div>
+      </form>
+    </div>
+  );
+}
+
 function ProductsPage({ type, notify }) {
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -475,6 +517,65 @@ function CategoriesPage({ notify }) {
         </tr>)} emptyText="Add a category to start building the catalog." />}
       </section>
       {editor !== undefined && <CategoryEditor item={editor} categories={items} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); load(); }} notify={notify} />}
+    </>
+  );
+}
+
+function ArticlesPage({ notify }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [type, setType] = useState("");
+  const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [editor, setEditor] = useState(undefined);
+  async function load() {
+    setLoading(true); setError("");
+    try {
+      const query = new URLSearchParams({ page: String(page), limit: "10", search, ...(type ? { type } : {}), ...(status ? { status } : {}) });
+      const result = await api(`/api/admin/articles?${query}`);
+      setItems(result.items); setPages(result.pages);
+    } catch (err) { setError(err.message); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { load(); }, [page, search, type, status]);
+  async function remove(item) {
+    if (!window.confirm(`Delete "${item.title}"? This cannot be undone.`)) return;
+    try {
+      await api(`/api/admin/articles/${item._id}`, { method: "DELETE" });
+      notify("Article deleted.", "success"); load();
+    } catch (err) { notify(err.message, "error"); }
+  }
+  async function toggleStatus(item) {
+    const next = item.status === "published" ? "draft" : "published";
+    if (!window.confirm(`${next === "draft" ? "Unpublish" : "Publish"} "${item.title}"?`)) return;
+    try {
+      await api(`/api/admin/articles/${item._id}`, { method: "PATCH", body: JSON.stringify({ ...item, status: next }) });
+      notify(`Article moved to ${next}.`, "success"); load();
+    } catch (err) { notify(err.message, "error"); }
+  }
+  return (
+    <>
+      <SectionHeading title="Blogs & tutorials" description="Write, publish, and manage journal articles and step-by-step tutorials." action={<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>＋ Write article</button>} />
+      <section className="admin-panel">
+        <div className="admin-toolbar">
+          <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search title or slug…" /></label>
+          <select aria-label="Filter by article type" value={type} onChange={(event) => { setPage(1); setType(event.target.value); }}><option value="">All types</option><option value="blog">Blogs</option><option value="tutorial">Tutorials</option></select>
+          <select aria-label="Filter by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select>
+        </div>
+        {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading articles…</div> : <DataTable headers={["Article", "Type", "Updated", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
+          <td data-label="Article"><strong>{item.title}</strong><small>/{item.slug}</small></td>
+          <td data-label="Type">{item.type === "tutorial" ? "Tutorial" : "Blog"}</td>
+          <td data-label="Updated">{dateText(item.updatedAt)}</td>
+          <td data-label="Status"><StatusPill status={item.status} /></td>
+          <td data-label="Actions"><div className="admin-row-actions"><button type="button" onClick={() => setEditor(item)}>Edit</button><button type="button" onClick={() => toggleStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button>{item.status === "published" && <a href={`/blog/${item.slug}`} target="_blank" rel="noreferrer">View</a>}<button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
+        </tr>)} emptyText="Create a blog or tutorial to get started." />}
+        {!loading && pages > 1 && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
+      </section>
+      {editor !== undefined && <ArticleEditor item={editor} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); load(); }} notify={notify} />}
     </>
   );
 }
@@ -718,6 +819,7 @@ export function AdminSection({ section }) {
   else if (section === "projects") content = <ProductsPage type="project" notify={notify} />;
   else if (section === "inventory") content = <InventoryPage notify={notify} />;
   else if (section === "categories") content = <CategoriesPage notify={notify} />;
+  else if (section === "articles") content = <ArticlesPage notify={notify} />;
   else if (section === "orders") content = <OrdersPage notify={notify} />;
   else if (section === "customers") content = <CustomersPage />;
   else if (section === "analytics") content = <AnalyticsPage />;

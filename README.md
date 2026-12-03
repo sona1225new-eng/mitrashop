@@ -74,6 +74,7 @@ Seed script existing product/category records ko slug ke basis par duplicate kiy
 ```text
 app/                         Next.js App Router pages aur shared layout
   admin/                     Mitra Shop admin login, dashboard and catalog management
+  blog/                      Published journal articles and tutorials
   api/                       Catalog, checkout, customer auth, and protected admin APIs
   account/                   Customer dashboard route
   cart/                      Cart route
@@ -85,7 +86,7 @@ app/                         Next.js App Router pages aur shared layout
   wishlist/                  Wishlist route
 src/                         React pages, stores, catalog data aur UI components
 public/                      Static brand logos/assets
-src/models/                  MongoDB Category, Product, Order, Customer, and Admin models
+src/models/                  MongoDB Article, Category, Product, Order, Customer, and Admin models
 src/lib/                     Database, admin auth, validation, and catalog helpers
 scripts/seed.mjs             Idempotent catalog/admin seed
 admin.css                    Scoped purple admin panel styles
@@ -109,10 +110,13 @@ The former DPS school dashboard is not restored or used by these routes.
 | `/checkout` | `app/checkout/page.jsx` → `src/CheckoutPage.jsx` | Address, delivery aur simulated payment/order confirmation flow. |
 | `/login`, `/signup` | `app/login/page.jsx`, `app/signup/page.jsx` → `src/LoginPage.jsx` | Login/signup; same component ko alag initial mode milta hai. |
 | `/account` | `app/account/page.jsx` → `src/CustomerDashboard.jsx` | Overview, orders, addresses/location aur profile tabs; password update aur saved-address management; unauthenticated user login par redirect hota hai. Sidebar se wishlist aur cart routes milte hain. |
-| `/admin` | `app/admin/(panel)/` | Independent e-commerce dashboard, products/projects, categories, orders, and customers. |
+| `/blog` | `app/blog/page.jsx` → `src/BlogPages.jsx` | Published blog posts aur tutorials ki public listing. |
+| `/blog/[slug]` | `app/blog/[slug]/page.jsx` → `src/BlogPages.jsx` | Published article detail, plain-text paragraphs ke saath. |
+| `/admin` | `app/admin/(panel)/` | Independent e-commerce dashboard, products/projects, categories, blogs/tutorials, orders, and customers. |
 | `/admin/login` | `app/admin/login/page.jsx` | Admin-only email/password sign-in with throttling. |
 
 Admin server APIs `/api/admin/*` require the admin JWT cookie; unauthenticated API requests return 401.
+`/admin/articles` mein blog ya tutorial draft/publish, edit, filter aur delete kar sakte hain. Published articles homepage journal/tutorial sections aur public `/blog` pages mein dikhte hain; drafts public API se expose nahi hote.
 
 ### Category routing aur fill-in
 

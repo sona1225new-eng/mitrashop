@@ -45,6 +45,17 @@ export const categorySchema = z.object({
   active: z.boolean().default(true),
 });
 
+export const articleSchema = z.object({
+  title: z.string().trim().min(3).max(180),
+  slug: z.string().trim().min(2).max(180).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  type: z.enum(["blog", "tutorial"]),
+  excerpt: z.string().trim().max(600).default(""),
+  content: z.string().trim().min(1).max(50000),
+  coverImage: z.string().trim().max(2048).default(""),
+  author: optionalText,
+  status: z.enum(["draft", "published"]),
+});
+
 export const orderStatusSchema = z.object({
   status: z.enum(["Placed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"]),
   note: z.string().trim().max(300).optional().default(""),
