@@ -7,10 +7,12 @@ import { adminLoginSchema, categorySchema, productSchema } from "./lib/adminSche
 const navigation = [
   ["dashboard", "Overview", "▦", "/admin"],
   ["products", "Products", "▣", "/admin/products"],
+  ["inventory", "Inventory", "◫", "/admin/inventory"],
   ["projects", "Ready-made projects", "◇", "/admin/projects"],
   ["categories", "Categories", "▤", "/admin/categories"],
   ["orders", "Orders", "▧", "/admin/orders"],
   ["customers", "Customers", "♙", "/admin/customers"],
+  ["analytics", "Analytics", "⌁", "/admin/analytics"],
 ];
 const orderStatuses = ["Placed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"];
 const money = (value) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
@@ -45,6 +47,15 @@ export function AdminFrame({ children }) {
     const timer = window.setTimeout(() => setToast(null), 3600);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [drawerOpen]);
 
   async function logout() {
     try {
@@ -157,20 +168,63 @@ function DataTable({ headers, rows, emptyText = "No records found." }) {
 function DashboardPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
+  const [period, setPeriod] = useState("30d");
   useEffect(() => {
-    api("/api/admin/dashboard").then(setData).catch((err) => setError(err.message));
-  }, []);
+    setError("");
+    setData(null);
+    api(`/api/admin/dashboard?period=${period}`).then(setData).catch((err) => setError(err.message));
+  }, [period]);
   if (error) return <p className="admin-notice admin-notice--error" role="alert">{error}</p>;
   if (!data) return <div className="admin-loading"><span className="admin-spinner" /> Loading dashboard…</div>;
+  const maxRevenue = Math.max(1, ...data.salesSeries.map((entry) => entry.revenue));
   return (
     <>
-      <SectionHeading title="Store overview" description="A quick look at today’s shop activity." />
+      <SectionHeading title="Store overview" description="Reporting period: live store activity." action={
+        <label className="admin-field admin-field--compact">Period
+          <select value={period} onChange={(event) => setPeriod(event.target.value)}>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+            <option value="90d">Last 90 days</option>
+            <option value="all">All time</option>
+          </select>
+        </label>
+      } />
       <div className="admin-metrics">
-        <MetricCard label="Orders today" value={data.todayOrders} note="Placed since midnight" icon="▧" />
-        <MetricCard label="Total revenue" value={money(data.revenue)} note="Excludes cancelled orders" icon="₹" />
+        <MetricCard label="Gross revenue" value={money(data.grossRevenue)} note="Excludes cancelled orders" icon="₹" />
+        <MetricCard label="Orders" value={data.orderCount} note="All orders in period" icon="▧" />
+        <MetricCard label="Average order" value={money(data.averageOrderValue)} note="Eligible orders only" icon="≈" />
         <MetricCard label="Pending orders" value={data.pendingOrders} note="Awaiting completion" icon="◷" />
         <MetricCard label="Low stock" value={data.lowStock} note="Published items below 5" icon="!" />
-        <MetricCard label="New customers" value={data.newCustomers} note="Joined today" icon="♙" />
+      </div>
+      <div className="admin-metrics admin-metrics--secondary">
+        <MetricCard label="Out of stock" value={data.outOfStock} note="Published products" icon="0" />
+        <MetricCard label="New customers" value={data.newCustomers} note="Joined in period" icon="♙" />
+      </div>
+      <div className="admin-overview-grid">
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Sales trend</h3><p>Gross revenue by day</p></div></div>
+          {data.salesSeries.length ? <div className="admin-chart" role="img" aria-label="Sales revenue chart">
+            {data.salesSeries.map((entry) => <div className="admin-chart__column" key={entry._id}>
+              <span className="admin-chart__value">{money(entry.revenue)}</span>
+              <i style={{ height: `${Math.max(4, (entry.revenue / maxRevenue) * 100)}%` }} />
+              <small>{entry._id.slice(5)}</small>
+            </div>)}
+          </div> : <EmptyState>No sales history for this period.</EmptyState>}
+        </section>
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Order status</h3><p>Distribution for period</p></div></div>
+          {data.statusBreakdown.length ? <div className="admin-status-breakdown">{data.statusBreakdown.map((entry) => <div key={entry._id || "Unknown"}><span><StatusPill status={entry._id || "Unknown"} /></span><strong>{entry.count}</strong></div>)}</div> : <EmptyState>No order status data.</EmptyState>}
+        </section>
+      </div>
+      <div className="admin-overview-grid">
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Top-selling products</h3><p>Ranked by quantity sold</p></div></div>
+          {data.topProducts.length ? <DataTable headers={["Product", "Sold", "Revenue"]} rows={data.topProducts.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item._id}</strong></td><td data-label="Sold">{item.quantity}</td><td data-label="Revenue">{money(item.revenue)}</td></tr>)} /> : <EmptyState>No product sales yet.</EmptyState>}
+        </section>
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Low stock</h3><p>Published products below 5 units</p></div><a className="admin-text-link" href="/admin/inventory">Inventory →</a></div>
+          {data.lowStockItems.length ? <DataTable headers={["Product", "Stock"]} rows={data.lowStockItems.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item.name}</strong></td><td data-label="Stock">{item.stock}</td></tr>)} /> : <EmptyState>All published products are well stocked.</EmptyState>}
+        </section>
       </div>
       <section className="admin-panel">
         <div className="admin-panel__heading"><div><h3>Latest orders</h3><p>Most recent customer orders</p></div><a className="admin-text-link" href="/admin/orders">All orders <span>→</span></a></div>
@@ -433,20 +487,36 @@ function OrdersPage({ notify }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [selected, setSelected] = useState(null);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [sort, setSort] = useState("createdAt");
+  const [direction, setDirection] = useState("desc");
   async function load() {
     setLoading(true); setError("");
     try {
-      const query = new URLSearchParams({ ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
-      setItems((await api(`/api/admin/orders?${query}`)).items);
+      const query = new URLSearchParams({ page: String(page), limit: "10", sort, direction, ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(search ? { search } : {}) });
+      const result = await api(`/api/admin/orders?${query}`);
+      setItems(result.items); setPages(result.pages); setTotal(result.total);
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
   }
-  useEffect(() => { load(); }, [status, from, to]);
+  useEffect(() => { load(); }, [status, from, to, search, page, sort, direction]);
 
   async function changeStatus(order, nextStatus) {
     if (!window.confirm(`Change order ${order.orderId} to "${nextStatus}"?`)) return;
+    let note = `Status changed to ${nextStatus}`;
+    if (nextStatus === "Cancelled") {
+      const reason = window.prompt("Cancellation reason (required):");
+      if (!reason?.trim() || reason.trim().length < 3) {
+        notify("A cancellation reason is required.", "error");
+        return;
+      }
+      note = reason.trim();
+    }
     try {
-      const { item } = await api(`/api/admin/orders/${order._id}`, { method: "PATCH", body: JSON.stringify({ status: nextStatus, note: `Status changed to ${nextStatus}` }) });
+      const { item } = await api(`/api/admin/orders/${order._id}`, { method: "PATCH", body: JSON.stringify({ status: nextStatus, note }) });
       setSelected(item); notify("Order status updated.", "success"); load();
     } catch (err) { notify(err.message, "error"); }
   }
@@ -454,11 +524,18 @@ function OrdersPage({ notify }) {
     <>
       <SectionHeading title="Orders" description="Review order details, delivery addresses, and fulfillment status." />
       <section className="admin-panel">
-        <div className="admin-toolbar"><select aria-label="Filter orders by status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{orderStatuses.map((value) => <option key={value}>{value}</option>)}</select><label className="admin-date-filter">From<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label className="admin-date-filter">To<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label></div>
+        <div className="admin-toolbar">
+          <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search order, customer, or mobile…" /></label>
+          <select aria-label="Filter orders by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option>{orderStatuses.map((value) => <option key={value}>{value}</option>)}</select>
+          <label className="admin-date-filter">From<input type="date" value={from} onChange={(event) => { setPage(1); setFrom(event.target.value); }} /></label>
+          <label className="admin-date-filter">To<input type="date" value={to} onChange={(event) => { setPage(1); setTo(event.target.value); }} /></label>
+          <select aria-label="Sort orders" value={`${sort}:${direction}`} onChange={(event) => { const [nextSort, nextDirection] = event.target.value.split(":"); setSort(nextSort); setDirection(nextDirection); setPage(1); }}><option value="createdAt:desc">Newest first</option><option value="createdAt:asc">Oldest first</option><option value="total:desc">Highest total</option><option value="total:asc">Lowest total</option></select>
+        </div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
         {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading orders…</div> : <DataTable headers={["Order", "Customer", "Placed", "Total", "Status", "Details"]} rows={items.map((order) => <tr key={order._id}>
           <td data-label="Order"><strong>#{order.orderId}</strong></td><td data-label="Customer"><span>{order.customer?.fullName}</span><small>{order.customer?.email}</small></td><td data-label="Placed">{dateText(order.createdAt)}</td><td data-label="Total">{money(order.total)}</td><td data-label="Status"><StatusPill status={order.status} /></td><td data-label="Details"><button className="admin-inline-button" type="button" onClick={() => setSelected(order)}>View order</button></td>
         </tr>)} emptyText="Orders will appear here after customers check out." />}
+        {!loading && <div className="admin-pagination"><span>{total} order{total === 1 ? "" : "s"} · Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {selected && <OrderDetails order={selected} onClose={() => setSelected(null)} onStatusChange={changeStatus} />}
     </>
@@ -471,6 +548,13 @@ function OrderDetails({ order, onClose, onStatusChange }) {
     ? `https://www.openstreetmap.org/?mlat=${address.lat}&mlon=${address.lng}#map=16/${address.lat}/${address.lng}`
     : `https://www.openstreetmap.org/search?query=${encodeURIComponent([address.address, address.city, address.state, address.pincode].filter(Boolean).join(", "))}`;
   const history = order.statusHistory || [];
+  const terminal = order.status === "Cancelled" || order.status === "Delivered";
+  const currentIndex = orderStatuses.indexOf(order.status);
+  const allowedStatuses = terminal ? [order.status] : [
+    order.status,
+    ...(orderStatuses[currentIndex + 1] ? [orderStatuses[currentIndex + 1]] : []),
+    "Cancelled",
+  ];
   return (
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="admin-modal admin-modal--wide" role="dialog" aria-modal="true" aria-labelledby="admin-order-heading">
@@ -480,7 +564,7 @@ function OrderDetails({ order, onClose, onStatusChange }) {
           <section className="admin-detail-card"><h3>Delivery address</h3><strong>{address.fullName}</strong><p>{[address.address, address.landmark, address.city, address.state, address.pincode].filter(Boolean).join(", ")}</p><p>{address.mobile}</p><a className="admin-text-link" href={mapUrl} target="_blank" rel="noreferrer">View on map ↗</a></section>
         </div>
         <section className="admin-detail-card admin-order-items"><h3>Items</h3>{order.items?.map((item) => <div className="admin-order-item" key={item.id}><span>{item.name}<small>{item.quantity} × {money(item.price)}</small></span><strong>{money(item.total)}</strong></div>)}<div className="admin-order-total"><span>Total</span><strong>{money(order.total)}</strong></div><p className="admin-payment-note">Payment: {order.payment?.label} · {order.payment?.status}</p></section>
-        <section className="admin-detail-card"><div className="admin-panel__heading"><div><h3>Status timeline</h3><p>Current status: <StatusPill status={order.status} /></p></div><label className="admin-field admin-field--compact">Update status<select value={order.status} onChange={(event) => onStatusChange(order, event.target.value)}>{orderStatuses.map((value) => <option key={value}>{value}</option>)}</select></label></div><ol className="admin-timeline">{history.map((event, index) => <li key={`${event.status}-${event.at}-${index}`}><i /><div><strong>{event.status}</strong><small>{dateText(event.at)}{event.note ? ` · ${event.note}` : ""}</small></div></li>)}</ol></section>
+        <section className="admin-detail-card"><div className="admin-panel__heading"><div><h3>Status timeline</h3><p>Current status: <StatusPill status={order.status} /></p></div>{terminal ? null : <label className="admin-field admin-field--compact">Update status<select value={order.status} onChange={(event) => event.target.value !== order.status && onStatusChange(order, event.target.value)}>{allowedStatuses.map((value) => <option key={value}>{value}</option>)}</select></label>}</div><ol className="admin-timeline">{history.map((event, index) => <li key={`${event.status}-${event.at}-${index}`}><i /><div><strong>{event.status}</strong><small>{dateText(event.at)}{event.note ? ` · ${event.note}` : ""}</small></div></li>)}</ol></section>
         <div className="admin-modal__actions"><button className="admin-button admin-button--secondary" type="button" onClick={onClose}>Close</button></div>
       </section>
     </div>
@@ -492,25 +576,131 @@ function CustomersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   useEffect(() => {
     let active = true;
     setLoading(true);
     const timer = setTimeout(() => {
-      api(`/api/admin/customers?search=${encodeURIComponent(search)}`)
-        .then((result) => { if (active) setItems(result.items); })
+      api(`/api/admin/customers?search=${encodeURIComponent(search)}&page=${page}&limit=10`)
+        .then((result) => { if (active) { setItems(result.items); setPages(result.pages); setTotal(result.total); } })
         .catch((err) => { if (active) setError(err.message); })
         .finally(() => { if (active) setLoading(false); });
     }, 180);
     return () => { active = false; clearTimeout(timer); };
-  }, [search]);
+  }, [search, page]);
+
+  async function openProfile(customer) {
+    setProfileLoading(true);
+    setError("");
+    try {
+      setSelected((await api(`/api/admin/customers/${customer._id}`)).item);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setProfileLoading(false);
+    }
+  }
   return (
     <>
       <SectionHeading title="Customers" description="Browse customer accounts and order history counts." />
       <section className="admin-panel">
-        <div className="admin-toolbar"><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, email, or mobile…" /></label></div>
+        <div className="admin-toolbar"><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search name, email, or mobile…" /></label></div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading customers…</div> : <DataTable headers={["Customer", "Mobile", "Joined", "Orders"]} rows={items.map((customer) => <tr key={customer._id}><td data-label="Customer"><strong>{customer.fullName}</strong><small>{customer.email}</small></td><td data-label="Mobile">{customer.mobile || "—"}</td><td data-label="Joined">{dateText(customer.createdAt)}</td><td data-label="Orders">{customer.ordersCount}</td></tr>)} emptyText="No customers found." />}
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading customers…</div> : <DataTable headers={["Customer", "Mobile", "Joined", "Orders", "Lifetime spend", "Details"]} rows={items.map((customer) => <tr key={customer._id}><td data-label="Customer"><strong>{customer.fullName}</strong><small>{customer.email}</small></td><td data-label="Mobile">{customer.mobile || "—"}</td><td data-label="Joined">{dateText(customer.createdAt)}</td><td data-label="Orders">{customer.ordersCount}</td><td data-label="Lifetime spend">{money(customer.lifetimeSpend)}</td><td data-label="Details"><button className="admin-inline-button" type="button" onClick={() => openProfile(customer)}>View profile</button></td></tr>)} emptyText="No customers found." />}
+        {!loading && <div className="admin-pagination"><span>{total} customer{total === 1 ? "" : "s"} · Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
+      {profileLoading && <div className="admin-loading"><span className="admin-spinner" /> Loading customer…</div>}
+      {selected && <CustomerDetails customer={selected} onClose={() => setSelected(null)} />}
+    </>
+  );
+}
+
+function CustomerDetails({ customer, onClose }) {
+  return (
+    <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="admin-modal admin-modal--wide" role="dialog" aria-modal="true" aria-labelledby="admin-customer-heading">
+        <div className="admin-modal__heading"><div><span className="admin-eyebrow">CUSTOMER PROFILE</span><h2 id="admin-customer-heading">{customer.fullName}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close">×</button></div>
+        <div className="admin-order-grid">
+          <section className="admin-detail-card"><h3>Contact</h3><p>{customer.email}</p><p>{customer.mobile || "No mobile on file"}</p><small>Joined {dateText(customer.createdAt)}</small></section>
+          <section className="admin-detail-card"><h3>Customer value</h3><strong>{customer.orderCount} orders</strong><p>{money(customer.lifetimeSpend)} lifetime spend</p></section>
+        </div>
+        <section className="admin-detail-card admin-order-items"><h3>Recent orders</h3>{customer.recentOrders?.length ? customer.recentOrders.map((order) => <div className="admin-order-item" key={order._id}><span><strong>#{order.orderId}</strong><small>{dateText(order.createdAt)} · {order.status}</small></span><strong>{money(order.total)}</strong></div>) : <EmptyState>No orders found.</EmptyState>}</section>
+        <div className="admin-modal__actions"><button className="admin-button admin-button--secondary" type="button" onClick={onClose}>Close</button></div>
+      </section>
+    </div>
+  );
+}
+
+function InventoryPage({ notify }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [editing, setEditing] = useState(null);
+
+  async function load() {
+    setLoading(true); setError("");
+    try {
+      const stock = filter === "out" ? "out" : filter === "low" ? "low" : "all";
+      const query = new URLSearchParams({ page: String(page), limit: "20", type: "product", search, stock });
+      const result = await api(`/api/admin/products?${query}`);
+      setItems(result.items); setPages(result.pages);
+    } catch (err) { setError(err.message); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { load(); }, [filter, search, page]);
+
+  async function saveAdjustment(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const quantity = Number(form.get("quantity"));
+    const reason = String(form.get("reason") || "").trim();
+    if (!reason || reason.length < 3) return;
+    try {
+      await api(`/api/admin/products/${editing._id}/stock`, { method: "PATCH", body: JSON.stringify({ quantity, reason }) });
+      notify("Stock adjustment saved.", "success"); setEditing(null); load();
+    } catch (err) { notify(err.message, "error"); }
+  }
+
+  return (
+    <>
+      <SectionHeading title="Inventory" description="Review stock health and record traceable quantity adjustments." />
+      <section className="admin-panel">
+        <div className="admin-toolbar">
+          <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search inventory…" /></label>
+          <select aria-label="Filter inventory" value={filter} onChange={(event) => { setPage(1); setFilter(event.target.value); }}><option value="all">All stock</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
+        </div>
+        {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading inventory…</div> : <DataTable headers={["Product", "Stock", "Status", "Action"]} rows={items.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item.name}</strong><small>/{item.slug}</small></td><td data-label="Stock">{item.stock}</td><td data-label="Status"><StatusPill status={item.stock === 0 ? "Out of stock" : item.stock < 5 ? "Low stock" : "In stock"} /></td><td data-label="Action"><button className="admin-inline-button" type="button" onClick={() => setEditing(item)}>Adjust stock</button></td></tr>)} emptyText="No inventory matches these filters." />}
+        {!loading && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
+      </section>
+      {editing && <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setEditing(null)}><form className="admin-modal" onSubmit={saveAdjustment}><div className="admin-modal__heading"><div><span className="admin-eyebrow">STOCK ADJUSTMENT</span><h2>{editing.name}</h2></div><button type="button" className="admin-icon-button" onClick={() => setEditing(null)} aria-label="Close">×</button></div><div className="admin-form-stack"><label className="admin-field">New quantity<input name="quantity" type="number" min="0" max="1000000" step="1" defaultValue={editing.stock} required /></label><label className="admin-field">Reason<input name="reason" minLength="3" maxLength="300" placeholder="Received shipment or inventory correction" required /></label></div><div className="admin-modal__actions"><button type="button" className="admin-button admin-button--secondary" onClick={() => setEditing(null)}>Cancel</button><button type="submit" className="admin-button admin-button--primary">Save adjustment</button></div></form></div>}
+    </>
+  );
+}
+
+function AnalyticsPage() {
+  const [period, setPeriod] = useState("30d");
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setData(null); setError("");
+    api(`/api/admin/dashboard?period=${period}`).then(setData).catch((err) => setError(err.message));
+  }, [period]);
+  if (error) return <p className="admin-notice admin-notice--error" role="alert">{error}</p>;
+  if (!data) return <div className="admin-loading"><span className="admin-spinner" /> Loading analytics…</div>;
+  return (
+    <>
+      <SectionHeading title="Analytics" description="Sales, order, product, and customer summaries for the selected period." action={<label className="admin-field admin-field--compact">Period<select value={period} onChange={(event) => setPeriod(event.target.value)}><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="all">All time</option></select></label>} />
+      <div className="admin-metrics"><MetricCard label="Gross revenue" value={money(data.grossRevenue)} note="Cancelled excluded" icon="₹" /><MetricCard label="Orders" value={data.orderCount} note="In period" icon="▧" /><MetricCard label="Average order" value={money(data.averageOrderValue)} note="Eligible orders" icon="≈" /><MetricCard label="New customers" value={data.newCustomers} note="Joined in period" icon="♙" /><MetricCard label="Out of stock" value={data.outOfStock} note="Published products" icon="0" /></div>
+      <div className="admin-overview-grid"><section className="admin-panel"><div className="admin-panel__heading"><div><h3>Sales trend</h3><p>UTC reporting dates</p></div></div>{data.salesSeries.length ? <DataTable headers={["Date", "Orders", "Revenue"]} rows={data.salesSeries.map((entry) => <tr key={entry._id}><td data-label="Date">{entry._id}</td><td data-label="Orders">{entry.orders}</td><td data-label="Revenue">{money(entry.revenue)}</td></tr>)} /> : <EmptyState>No sales data.</EmptyState>}</section><section className="admin-panel"><div className="admin-panel__heading"><div><h3>Top products</h3><p>By units sold</p></div></div>{data.topProducts.length ? <DataTable headers={["Product", "Units", "Revenue"]} rows={data.topProducts.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item._id}</strong></td><td data-label="Units">{item.quantity}</td><td data-label="Revenue">{money(item.revenue)}</td></tr>)} /> : <EmptyState>No product sales.</EmptyState>}</section></div>
     </>
   );
 }
@@ -526,9 +716,11 @@ export function AdminSection({ section }) {
   let content;
   if (section === "products") content = <ProductsPage type="product" notify={notify} />;
   else if (section === "projects") content = <ProductsPage type="project" notify={notify} />;
+  else if (section === "inventory") content = <InventoryPage notify={notify} />;
   else if (section === "categories") content = <CategoriesPage notify={notify} />;
   else if (section === "orders") content = <OrdersPage notify={notify} />;
   else if (section === "customers") content = <CustomersPage />;
+  else if (section === "analytics") content = <AnalyticsPage />;
   else content = <DashboardPage />;
   return <>{content}<Toast toast={toast} dismiss={() => setToast(null)} /></>;
 }

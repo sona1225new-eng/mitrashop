@@ -48,4 +48,12 @@ export const categorySchema = z.object({
 export const orderStatusSchema = z.object({
   status: z.enum(["Placed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"]),
   note: z.string().trim().max(300).optional().default(""),
+}).refine((value) => value.status !== "Cancelled" || value.note.length >= 3, {
+  message: "Add a short cancellation reason.",
+  path: ["note"],
+});
+
+export const stockAdjustmentSchema = z.object({
+  quantity: z.coerce.number().int().min(0).max(1000000),
+  reason: z.string().trim().min(3).max(300),
 });

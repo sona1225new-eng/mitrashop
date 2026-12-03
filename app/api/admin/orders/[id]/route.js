@@ -29,6 +29,20 @@ export async function PATCH(request, context) {
     const { id } = await context.params;
     const order = await Order.findById(id);
     if (!order) return Response.json({ error: "Order not found." }, { status: 404 });
+    const statuses = ["Placed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"];
+    const currentIndex = statuses.indexOf(order.status);
+    const nextIndex = statuses.indexOf(parsed.data.status);
+    const cancelled = parsed.data.status === "Cancelled";
+    const delivered = parsed.data.status === "Delivered";
+    if (order.status === "Cancelled" || order.status === "Delivered") {
+      return Response.json({ error: `Orders marked ${order.status} cannot change status.` }, { status: 409 });
+    }
+    if (!cancelled && nextIndex !== currentIndex + 1) {
+      return Response.json({ error: "Status transitions must follow the fulfillment sequence." }, { status: 409 });
+    }
+    if (cancelled && delivered) {
+      return Response.json({ error: "Invalid status transition." }, { status: 409 });
+    }
     if (order.status !== parsed.data.status) {
       order.status = parsed.data.status;
       order.statusHistory.push({ status: parsed.data.status, note: parsed.data.note });

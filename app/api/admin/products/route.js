@@ -19,6 +19,8 @@ export async function GET(request) {
     if (query.get("status")) filter.status = query.get("status");
     if (query.get("type")) filter.type = query.get("type");
     if (query.get("category")) filter.category = query.get("category");
+    if (query.get("stock") === "out") filter.stock = 0;
+    if (query.get("stock") === "low") filter.stock = { $gt: 0, $lt: 5 };
     const search = query.get("search")?.trim();
     if (search) filter.$or = [
       { name: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } },
