@@ -39,6 +39,9 @@ const lineIconArtwork = {
 function LineIcon({ name }) {
   return <svg className="admin-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{lineIconArtwork[name]}</svg>;
 }
+function TrashIcon() {
+  return <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M9 6.5V4h6v2.5m3.5 0-.8 14h-12l-.8-14M10 10v7m4-7v7" /></svg>;
+}
 const orderStatuses = ["Placed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"];
 const money = (value) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
 const dateText = (value) => value ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
@@ -1205,8 +1208,12 @@ function OrdersPage({ notify }) {
   const [total, setTotal] = useState(0);
   const [sort, setSort] = useState("createdAt");
   const [direction, setDirection] = useState("desc");
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   async function load() {
     setLoading(true); setError("");
+    setSelectedIds([]);
     try {
       const query = new URLSearchParams({ page: String(page), limit: "10", sort, direction, ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(search ? { search } : {}) });
       const result = await api(`/api/admin/orders?${query}`);
@@ -1215,6 +1222,51 @@ function OrdersPage({ notify }) {
     finally { setLoading(false); }
   }
   useEffect(() => { load(); }, [status, from, to, search, page, sort, direction]);
+
+  const allVisibleSelected = items.length > 0 && items.every((order) => selectedIds.includes(order._id));
+  function toggleVisibleSelection(checked) {
+    const visibleIds = items.map((order) => order._id);
+    setSelectedIds((current) => checked
+      ? [...new Set([...current, ...visibleIds])]
+      : current.filter((id) => !visibleIds.includes(id)));
+  }
+
+  function requestDelete(orders) {
+    setPendingDelete(orders);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete?.length || deleting) return;
+    setDeleting(true);
+    const results = await Promise.allSettled(
+      pendingDelete.map((order) => api(`/api/admin/orders/${order._id}`, { method: "DELETE" })),
+    );
+    const deletedIds = pendingDelete
+      .filter((_, index) => results[index].status === "fulfilled")
+      .map((order) => order._id);
+    const failedCount = results.length - deletedIds.length;
+    if (deletedIds.length) {
+      setItems((current) => current.filter((order) => !deletedIds.includes(order._id)));
+      setTotal((current) => Math.max(0, current - deletedIds.length));
+      setSelectedIds((current) => current.filter((id) => !deletedIds.includes(id)));
+      setSelected((current) => current && deletedIds.includes(current._id) ? null : current);
+      const nextPage = Math.min(page, Math.max(1, Math.ceil((total - deletedIds.length) / 10)));
+      if (nextPage !== page) setPage(nextPage);
+      else await load();
+    }
+    setPendingDelete(null);
+    setDeleting(false);
+    if (failedCount) {
+      notify(
+        deletedIds.length
+          ? `${deletedIds.length} order(s) deleted; ${failedCount} could not be deleted.`
+          : "Could not delete the selected order(s).",
+        "error",
+      );
+    } else {
+      notify(deletedIds.length > 1 ? "Orders deleted." : "Order deleted", "success");
+    }
+  }
 
   async function changeStatus(order, nextStatus) {
     if (!window.confirm(`Change order ${order.orderId} to "${nextStatus}"?`)) return;
@@ -1262,18 +1314,32 @@ function OrdersPage({ notify }) {
           <label className="admin-date-filter">To<input type="date" value={to} onChange={(event) => { setPage(1); setTo(event.target.value); }} /></label>
           <select aria-label="Sort orders" value={`${sort}:${direction}`} onChange={(event) => { const [nextSort, nextDirection] = event.target.value.split(":"); setSort(nextSort); setDirection(nextDirection); setPage(1); }}><option value="createdAt:desc">Newest first</option><option value="createdAt:asc">Oldest first</option><option value="total:desc">Highest total</option><option value="total:asc">Lowest total</option></select>
         </div>
+        <div className="admin-toolbar">
+          <label className="admin-check"><input type="checkbox" aria-label="Select all orders on this page" checked={allVisibleSelected} disabled={loading || !items.length} onChange={(event) => toggleVisibleSelection(event.target.checked)} />Select page</label>
+          <button className="admin-button admin-button--secondary" type="button" disabled={!selectedIds.length || deleting} onClick={() => requestDelete(items.filter((order) => selectedIds.includes(order._id)))}>
+            <TrashIcon /> Delete selected{selectedIds.length ? ` (${selectedIds.length})` : ""}
+          </button>
+        </div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading orders…</div> : <DataTable headers={["Order", "Customer", "Placed", "Total", "Status", "Details"]} rows={items.map((order) => <tr key={order._id}>
-          <td data-label="Order"><strong>#{order.orderId}</strong></td><td data-label="Customer"><span>{order.customer?.fullName}</span><small>{order.customer?.email}</small></td><td data-label="Placed">{dateText(order.createdAt)}</td><td data-label="Total">{money(order.total)}</td><td data-label="Status"><StatusPill status={order.status} /></td><td data-label="Details"><button className="admin-inline-button" type="button" onClick={() => setSelected(order)}>View order</button></td>
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading orders…</div> : <DataTable headers={["Select", "Order", "Customer", "Placed", "Total", "Status", "Details"]} rows={items.map((order) => <tr key={order._id}>
+          <td data-label="Select"><input type="checkbox" aria-label={`Select order ${order.orderId}`} checked={selectedIds.includes(order._id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, order._id])] : current.filter((id) => id !== order._id))} /></td>
+          <td data-label="Order"><strong>#{order.orderId}</strong></td><td data-label="Customer"><span>{order.customer?.fullName}</span><small>{order.customer?.email}</small></td><td data-label="Placed">{dateText(order.createdAt)}</td><td data-label="Total">{money(order.total)}</td><td data-label="Status"><StatusPill status={order.status} /></td><td data-label="Details"><div className="admin-row-actions"><button className="admin-inline-button" type="button" onClick={() => setSelected(order)}>View order</button><button className="is-danger" type="button" aria-label={`Delete order ${order.orderId}`} onClick={() => requestDelete([order])}><TrashIcon /> Delete</button></div></td>
         </tr>)} emptyText="Orders will appear here after customers check out." />}
         {!loading && <div className="admin-pagination"><span>{total} order{total === 1 ? "" : "s"} · Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
-      {selected && <OrderDetails order={selected} onClose={() => setSelected(null)} onStatusChange={changeStatus} onRequestStatusChange={changeRequestStatus} />}
+      {selected && <OrderDetails order={selected} onClose={() => setSelected(null)} onDelete={() => requestDelete([selected])} onStatusChange={changeStatus} onRequestStatusChange={changeRequestStatus} />}
+      {pendingDelete && <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !deleting && setPendingDelete(null)}>
+        <section className="admin-modal" role="alertdialog" aria-modal="true" aria-labelledby="admin-delete-order-heading" aria-describedby="admin-delete-order-description">
+          <div className="admin-modal__heading"><div><span className="admin-eyebrow">DELETE ORDER</span><h2 id="admin-delete-order-heading">Confirm deletion</h2></div></div>
+          <p id="admin-delete-order-description">{pendingDelete.length === 1 ? "Delete this order permanently? This cannot be undone." : `Delete these ${pendingDelete.length} orders permanently? This cannot be undone.`}</p>
+          <div className="admin-modal__actions"><button className="admin-button admin-button--secondary" type="button" disabled={deleting} onClick={() => setPendingDelete(null)}>Cancel</button><button className="admin-button admin-button--primary" type="button" disabled={deleting} onClick={confirmDelete}>{deleting ? "Deleting…" : "Delete"}</button></div>
+        </section>
+      </div>}
     </>
   );
 }
 
-function OrderDetails({ order, onClose, onStatusChange, onRequestStatusChange }) {
+function OrderDetails({ order, onClose, onDelete, onStatusChange, onRequestStatusChange }) {
   const address = order.deliveryAddress || {};
   const mapUrl = Number.isFinite(address.lat) && Number.isFinite(address.lng)
     ? `https://www.openstreetmap.org/?mlat=${address.lat}&mlon=${address.lng}#map=16/${address.lat}/${address.lng}`
@@ -1339,7 +1405,7 @@ function OrderDetails({ order, onClose, onStatusChange, onRequestStatusChange })
           })}</div> : <p>No customer requests for this order.</p>}
         </section>
         <section className="admin-detail-card"><div className="admin-panel__heading"><div><h3>Status timeline</h3><p>Current status: <StatusPill status={order.status} /></p></div>{terminal ? null : <label className="admin-field admin-field--compact">Update status<select value={order.status} onChange={(event) => event.target.value !== order.status && onStatusChange(order, event.target.value)}>{allowedStatuses.map((value) => <option key={value}>{value}</option>)}</select></label>}</div><ol className="admin-timeline">{history.map((event, index) => <li key={`${event.status}-${event.at}-${index}`}><i /><div><strong>{event.status}</strong><small>{dateText(event.at)}{event.note ? ` · ${event.note}` : ""}</small></div></li>)}</ol></section>
-        <div className="admin-modal__actions"><button className="admin-button admin-button--secondary" type="button" onClick={onClose}>Close</button></div>
+        <div className="admin-modal__actions"><div className="admin-row-actions"><button className="is-danger" type="button" onClick={onDelete}><TrashIcon /> Delete order</button></div><button className="admin-button admin-button--secondary" type="button" onClick={onClose}>Close</button></div>
       </section>
     </div>
   );

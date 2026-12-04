@@ -45,7 +45,7 @@ function passwordStrength(pw) {
 
 export default function LoginPage({ initialMode = "login" }) {
   const router = useRouter();
-  const { isAuthenticated, hydrated, login, signup, findAccountForReset, resetPassword } = useAuth();
+  const { isAuthenticated, hydrated, login, signup } = useAuth();
 
   const [mode, setMode] = useState(initialMode); // "login" | "signup" | "forgot"
   const [banner, setBanner] = useState({ type: "", text: "" });
@@ -70,11 +70,6 @@ export default function LoginPage({ initialMode = "login" }) {
 
   // Forgot Password state
   const [forgotIdentifier, setForgotIdentifier] = useState("");
-  const [resetStage, setResetStage] = useState("lookup"); // "lookup" | "verify"
-  const [demoResetCode, setDemoResetCode] = useState("");
-  const [enteredCode, setEnteredCode] = useState("");
-  const [newResetPassword, setNewResetPassword] = useState("");
-  const [showResetPw, setShowResetPw] = useState(false);
 
   useEffect(() => {
     if (hydrated && isAuthenticated) {
@@ -86,22 +81,6 @@ export default function LoginPage({ initialMode = "login" }) {
     setMode(nextMode);
     setErrors({});
     setBanner({ type: "", text: "" });
-    if (nextMode === "forgot") {
-      setResetStage("lookup");
-      setEnteredCode("");
-      setNewResetPassword("");
-    }
-  };
-
-  const fillDemoCustomer = () => {
-    setMode("login");
-    setLoginIdentifier("aarav.sharma@mitrashop.demo");
-    setLoginPassword("Mitra@123");
-    setErrors({});
-    setBanner({
-      type: "info",
-      text: "Demo customer credentials filled. Click Sign In to explore the dashboard.",
-    });
   };
 
   const handleLoginSubmit = async (e) => {
@@ -158,7 +137,7 @@ export default function LoginPage({ initialMode = "login" }) {
       nextErrors.confirmPassword = "Passwords do not match.";
     }
     if (!agreeTerms) {
-      nextErrors.agreeTerms = "Please accept the terms to create a demo account.";
+      nextErrors.agreeTerms = "Please accept the terms to create an account.";
     }
 
     setErrors(nextErrors);
@@ -189,42 +168,7 @@ export default function LoginPage({ initialMode = "login" }) {
       return;
     }
     setErrors({});
-    const res = findAccountForReset(forgotIdentifier);
-    if (!res.ok) {
-      setBanner({ type: "error", text: res.error });
-      return;
-    }
-    setDemoResetCode(res.demoCode);
-    setResetStage("verify");
-    setBanner({
-      type: "info",
-      text: `Demo Reset Mode: Use verification code ${res.demoCode} to set a new password for ${res.maskedEmail}.`,
-    });
-  };
-
-  const handleForgotReset = (e) => {
-    e.preventDefault();
-    const nextErrors = {};
-    if (enteredCode.trim().toUpperCase() !== demoResetCode) {
-      nextErrors.enteredCode = "Verification code does not match the demo code.";
-    }
-    if (newResetPassword.length < 6) {
-      nextErrors.newResetPassword = "New password must be at least 6 characters.";
-    }
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
-
-    const res = resetPassword({ identifier: forgotIdentifier, newPassword: newResetPassword });
-    if (!res.ok) {
-      setBanner({ type: "error", text: res.error });
-      return;
-    }
-
-    setMode("login");
-    setLoginIdentifier(forgotIdentifier);
-    setLoginPassword("");
-    setResetStage("lookup");
-    setBanner({ type: "success", text: "Password updated! You can now sign in with your new password." });
+    setBanner({ type: "error", text: "Password reset is unavailable. Please contact customer support." });
   };
 
   const strength = passwordStrength(signupPassword);
@@ -269,18 +213,11 @@ export default function LoginPage({ initialMode = "login" }) {
 
               <div className="auth-demo-box">
                 <div className="auth-demo-box__head">
-                  <span>Demo Account Mode</span>
-                  <button type="button" className="auth-demo-fill-btn" onClick={fillDemoCustomer}>
-                    Fill Demo Credentials
-                  </button>
+                  <span>Customer account</span>
                 </div>
                 <p>
-                  No backend auth server is connected. Accounts &amp; sessions are stored locally in your browser for demonstration.
+                  Sign in to view your account profile, saved addresses, and order history.
                 </p>
-                <div className="auth-demo-creds">
-                  <code>aarav.sharma@mitrashop.demo</code>
-                  <code>Mitra@123</code>
-                </div>
               </div>
             </aside>
 
@@ -314,7 +251,7 @@ export default function LoginPage({ initialMode = "login" }) {
                     ← Back to Sign In
                   </button>
                   <h2>Reset Password</h2>
-                  <p>Recover access to your Mitra Shop demo account.</p>
+                  <p>Recover access to your Mitra Shop account.</p>
                 </div>
               )}
 
@@ -338,7 +275,7 @@ export default function LoginPage({ initialMode = "login" }) {
                       type="text"
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
-                      placeholder="e.g. aarav.sharma@mitrashop.demo or 9876543210"
+                      placeholder="e.g. name@example.com or 10-digit mobile"
                       autoComplete="username"
                       className={errors.loginIdentifier ? "has-error" : ""}
                     />
@@ -511,7 +448,7 @@ export default function LoginPage({ initialMode = "login" }) {
                       checked={agreeTerms}
                       onChange={(e) => setAgreeTerms(e.target.checked)}
                     />
-                    <span>I understand this is a local Demo Account stored in my browser.</span>
+                    <span>I agree to the terms and conditions.</span>
                   </label>
                   {errors.agreeTerms && <span className="auth-error">{errors.agreeTerms}</span>}
 
@@ -528,7 +465,7 @@ export default function LoginPage({ initialMode = "login" }) {
                 </form>
               )}
 
-              {mode === "forgot" && resetStage === "lookup" && (
+              {mode === "forgot" && (
                 <form className="auth-form" onSubmit={handleForgotLookup} noValidate>
                   <div className="auth-field">
                     <label htmlFor="forgot-identifier">Registered Email or Mobile</label>
@@ -543,51 +480,7 @@ export default function LoginPage({ initialMode = "login" }) {
                     {errors.forgotIdentifier && <span className="auth-error">{errors.forgotIdentifier}</span>}
                   </div>
                   <button type="submit" className="shop-button shop-button--primary auth-submit">
-                    Send Demo Verification Code
-                  </button>
-                </form>
-              )}
-
-              {mode === "forgot" && resetStage === "verify" && (
-                <form className="auth-form" onSubmit={handleForgotReset} noValidate>
-                  <div className="auth-field">
-                    <label htmlFor="reset-code">Demo Verification Code</label>
-                    <input
-                      id="reset-code"
-                      type="text"
-                      value={enteredCode}
-                      onChange={(e) => setEnteredCode(e.target.value)}
-                      placeholder="Enter MITRA-2026"
-                      className={errors.enteredCode ? "has-error" : ""}
-                    />
-                    {errors.enteredCode && <span className="auth-error">{errors.enteredCode}</span>}
-                  </div>
-
-                  <div className="auth-field">
-                    <label htmlFor="reset-password">New Password</label>
-                    <div className="auth-pw-wrap">
-                      <input
-                        id="reset-password"
-                        type={showResetPw ? "text" : "password"}
-                        value={newResetPassword}
-                        onChange={(e) => setNewResetPassword(e.target.value)}
-                        placeholder="Minimum 6 characters"
-                        className={errors.newResetPassword ? "has-error" : ""}
-                      />
-                      <button
-                        type="button"
-                        className="auth-pw-toggle"
-                        onClick={() => setShowResetPw((v) => !v)}
-                        aria-label={showResetPw ? "Hide password" : "Show password"}
-                      >
-                        <EyeIcon open={showResetPw} />
-                      </button>
-                    </div>
-                    {errors.newResetPassword && <span className="auth-error">{errors.newResetPassword}</span>}
-                  </div>
-
-                  <button type="submit" className="shop-button shop-button--primary auth-submit">
-                    Update Password
+                    Check reset options
                   </button>
                 </form>
               )}

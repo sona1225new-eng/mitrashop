@@ -524,8 +524,10 @@ export default function CustomerDashboard() {
     user,
     hydrated,
     isAuthenticated,
+    authError,
     addresses,
-    orders,
+    addressesLoading,
+    addressesError,
     logout,
     updateProfile,
     changePassword,
@@ -549,10 +551,13 @@ export default function CustomerDashboard() {
   const [passwordDraft, setPasswordDraft] = useState({ current: "", next: "", confirm: "" });
   const [passwordMessage, setPasswordMessage] = useState("");
   const [databaseOrders, setDatabaseOrders] = useState(null);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
+  const [addressError, setAddressError] = useState("");
 
   useEffect(() => {
-    if (hydrated && !isAuthenticated) router.replace("/login?redirect=/account");
-  }, [hydrated, isAuthenticated, router]);
+    if (hydrated && !authError && !isAuthenticated) router.replace("/login?redirect=/account");
+  }, [hydrated, authError, isAuthenticated, router]);
 
   useEffect(() => {
     if (user) {
@@ -564,17 +569,28 @@ export default function CustomerDashboard() {
   useEffect(() => {
     if (!hydrated || !isAuthenticated) return;
     let active = true;
-    const loadOrders = () => {
-      fetch("/api/orders", { cache: "no-store" })
-        .then(async (response) => {
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.error || "Could not load your orders.");
-          if (active) setDatabaseOrders(result.items || []);
-        })
-        .catch((error) => {
-          console.error("Could not load customer orders from the database:", error);
-          if (active) setDatabaseOrders(null);
-        });
+    const loadOrders = async () => {
+      try {
+        const response = await fetch("/api/orders", { cache: "no-store" });
+        const result = await response.json();
+        if (!response.ok) {
+          if (response.status === 401) router.replace("/login?redirect=/account");
+          throw new Error(result.error || "Could not load your orders.");
+        }
+        if (!Array.isArray(result.items)) throw new Error("The customer-order response was invalid.");
+        if (active) {
+          setDatabaseOrders(result.items);
+          setOrdersError("");
+        }
+      } catch (error) {
+        console.error("Could not load customer orders from the database:", error);
+        if (active) {
+          setDatabaseOrders([]);
+          setOrdersError(error.message || "Could not load your orders.");
+        }
+      } finally {
+        if (active) setOrdersLoading(false);
+      }
     };
     loadOrders();
     window.addEventListener("focus", loadOrders);
@@ -584,14 +600,13 @@ export default function CustomerDashboard() {
       window.removeEventListener("focus", loadOrders);
       window.clearInterval(interval);
     };
-  }, [hydrated, isAuthenticated, user?.id]);
+  }, [hydrated, isAuthenticated, router, user?.id]);
 
   const actualOrders = useMemo(
-    () => (databaseOrders ?? orders)
-      .filter((order) => !order.isDemo)
+    () => (databaseOrders || [])
       .slice()
       .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()),
-    [orders, databaseOrders],
+    [databaseOrders],
   );
   const activeOrders = actualOrders.filter((order) => !["Delivered", "Cancelled"].includes(orderStatus(order))).length;
   const defaultAddress = addresses.find((address) => address.isDefault) || addresses[0] || null;
@@ -612,7 +627,7 @@ export default function CustomerDashboard() {
 
   function updateOrder(updatedOrder) {
     setDatabaseOrders((current) => {
-      const source = current || orders.filter((order) => !order.isDemo);
+      const source = current || [];
       return source.some((order) => order._id === updatedOrder._id)
         ? source.map((order) => order._id === updatedOrder._id ? updatedOrder : order)
         : [updatedOrder, ...source];
@@ -620,6 +635,7 @@ export default function CustomerDashboard() {
   }
 
   function startAddressForm(address = null) {
+    setAddressError("");
     setEditingAddressId(address?.id || null);
     const savedLabel = ["Home", "Work", "Other"].includes(address?.label) ? address.label : "Other";
     setAddressDraft({ ...EMPTY_ADDRESS, fullName: user?.fullName || "", mobile: user?.mobile || "", ...address, label: address ? savedLabel : "Home" });
@@ -627,7 +643,7 @@ export default function CustomerDashboard() {
     setLocationError("");
   }
 
-  function saveAddress(event) {
+  async function saveAddress(event) {
     event.preventDefault();
     const errors = {};
     if (!addressDraft.fullName.trim()) errors.fullName = "Enter the recipient's full name.";
@@ -649,10 +665,33 @@ export default function CustomerDashboard() {
       lat: hasLat ? Number(addressDraft.lat) : "",
       lng: hasLng ? Number(addressDraft.lng) : "",
     };
-    if (editingAddressId) updateAddress(editingAddressId, payload);
-    else addAddress(payload);
-    setAddressDraft(null);
-    setEditingAddressId(null);
+    try {
+      if (editingAddressId) await updateAddress(editingAddressId, payload);
+      else await addAddress(payload);
+      setAddressDraft(null);
+      setEditingAddressId(null);
+      setAddressError("");
+    } catch (error) {
+      setAddressError(error.message || "Could not save the address.");
+    }
+  }
+
+  async function removeAddress(id) {
+    setAddressError("");
+    try {
+      await deleteAddress(id);
+    } catch (error) {
+      setAddressError(error.message || "Could not delete the address.");
+    }
+  }
+
+  async function makeDefaultAddress(id) {
+    setAddressError("");
+    try {
+      await setDefaultAddress(id);
+    } catch (error) {
+      setAddressError(error.message || "Could not update the default address.");
+    }
   }
 
   function useCurrentLocation() {
@@ -743,12 +782,17 @@ export default function CustomerDashboard() {
     setPasswordMessage("Password updated successfully.");
   }
 
-  function handleLogout() {
-    logout();
-    router.replace("/login");
+  async function handleLogout() {
+    try {
+      await logout();
+      router.replace("/login");
+    } catch (error) {
+      console.error("Could not log out of the customer account:", error);
+      setProfileMessage(error.message || "Could not log out. Please try again.");
+    }
   }
 
-  if (!hydrated || !isAuthenticated || !user) {
+  if (!hydrated || authError || !isAuthenticated || !user) {
     return (
       <div className="shop-page-frame account-dashboard">
         <Header />
@@ -757,7 +801,7 @@ export default function CustomerDashboard() {
             <section className="account-card account-guard" role="status">
               <span className="account-spinner" aria-hidden="true" />
               <h1>Checking your account…</h1>
-              <p>You&apos;ll be redirected to sign in if you are not logged in.</p>
+              <p>{authError || "You'll be redirected to sign in if you are not logged in."}</p>
             </section>
           </div>
         </main>
@@ -809,16 +853,16 @@ export default function CustomerDashboard() {
                     <p>{user.email}{user.mobile ? ` · ${user.mobile}` : ""}</p>
                   </header>
                   <div className="account-stats">
-                    <article className="account-card account-stat"><span>Total orders</span><strong>{actualOrders.length}</strong></article>
-                    <article className="account-card account-stat"><span>Active orders</span><strong>{activeOrders}</strong></article>
-                    <article className="account-card account-stat"><span>Saved addresses</span><strong>{addresses.length}</strong></article>
+                    <article className="account-card account-stat"><span>Total orders</span><strong>{ordersLoading || ordersError ? "—" : actualOrders.length}</strong></article>
+                    <article className="account-card account-stat"><span>Active orders</span><strong>{ordersLoading || ordersError ? "—" : activeOrders}</strong></article>
+                    <article className="account-card account-stat"><span>Saved addresses</span><strong>{addressesLoading || addressesError ? "—" : addresses.length}</strong></article>
                   </div>
                   <section className="account-card">
                     <div className="account-card-heading">
                       <div><h2>Recent orders</h2><p>Your latest order activity</p></div>
                       <button type="button" className="account-text-link" aria-label="Show all orders" onClick={() => setActiveTab("orders")}>View all</button>
                     </div>
-                    {actualOrders.length ? (
+                    {ordersLoading ? <p>Loading your orders…</p> : ordersError ? <p role="alert">{ordersError}</p> : actualOrders.length ? (
                       <div className="account-recent-list">
                         {actualOrders.slice(0, 3).map((order) => (
                           <article className="account-recent-row" key={order.orderId}>
@@ -831,13 +875,13 @@ export default function CustomerDashboard() {
                   </section>
                   <section className="account-card">
                     <div className="account-card-heading"><div><h2>Default address</h2><p>Your preferred delivery location</p></div></div>
-                    {defaultAddress ? (
+                    {addressesLoading ? <p>Loading saved addresses…</p> : addressesError ? <p role="alert">{addressesError}</p> : defaultAddress ? (
                       <div className="account-default-address">
                         <AddressDetails address={defaultAddress} />
                         <button type="button" className="account-button account-button-secondary" aria-label="Manage saved addresses" onClick={() => setActiveTab("addresses")}>Manage addresses</button>
                       </div>
                     ) : (
-                      <div className="account-empty"><p>No saved address yet.</p><button type="button" className="account-button" aria-label="Add a delivery address" onClick={() => { setActiveTab("addresses"); startAddressForm(); }}>Add address</button></div>
+                      <div className="account-empty"><h2>No saved addresses</h2><button type="button" className="account-button" aria-label="Add a delivery address" onClick={() => { setActiveTab("addresses"); startAddressForm(); }}>Add address</button></div>
                     )}
                   </section>
                 </div>
@@ -850,7 +894,7 @@ export default function CustomerDashboard() {
                     <label><span>Filter by status</span><select aria-label="Filter orders by status" value={orderStatusFilter} onChange={(event) => setOrderStatusFilter(event.target.value)}><option value="all">All statuses</option>{STATUS_OPTIONS.map((status) => <option value={status} key={status}>{status}</option>)}</select></label>
                     <label><span>Filter by address</span><select aria-label="Filter orders by saved address" value={orderAddressFilter} onChange={(event) => setOrderAddressFilter(event.target.value)}><option value="all">All addresses</option>{addresses.map((address) => <option value={address.id} key={address.id}>{address.label || address.address}, {address.city}</option>)}</select></label>
                   </div>
-                  {!actualOrders.length ? <EmptyOrders /> : filteredOrders.length ? (
+                  {ordersLoading ? <section className="account-card account-empty"><p>Loading your orders…</p></section> : ordersError ? <section className="account-card account-empty" role="alert"><p>{ordersError}</p></section> : !actualOrders.length ? <EmptyOrders /> : filteredOrders.length ? (
                     <div className="account-order-list">
                       {filteredOrders.map((order) => {
                         const status = orderStatus(order);
@@ -933,7 +977,8 @@ export default function CustomerDashboard() {
                       </div>
                     </form>
                   )}
-                  {addresses.length ? (
+                  {addressError && <p className="account-location-error" role="alert">{addressError}</p>}
+                  {addressesError ? <section className="account-card account-empty" role="alert"><p>{addressesError}</p></section> : addressesLoading ? <section className="account-card account-empty"><p>Loading saved addresses…</p></section> : addresses.length ? (
                     <div className="account-address-list">
                       {addresses.map((address) => (
                         <article className="account-card account-saved-address" key={address.id}>
@@ -941,8 +986,8 @@ export default function CustomerDashboard() {
                           <AddressDetails address={address} />
                           <div className="account-address-actions">
                             <button type="button" className="account-button account-button-secondary" aria-label={`Edit ${address.label || "saved"} address`} onClick={() => startAddressForm(address)}>Edit</button>
-                            {!address.isDefault && <button type="button" className="account-button account-button-secondary" aria-label={`Set ${address.label || "saved"} address as default`} onClick={() => setDefaultAddress(address.id)}>Set as default</button>}
-                            <button type="button" className="account-button account-button-danger" aria-label={`Delete ${address.label || "saved"} address`} onClick={() => deleteAddress(address.id)}>Delete</button>
+                            {!address.isDefault && <button type="button" className="account-button account-button-secondary" aria-label={`Set ${address.label || "saved"} address as default`} onClick={() => makeDefaultAddress(address.id)}>Set as default</button>}
+                            <button type="button" className="account-button account-button-danger" aria-label={`Delete ${address.label || "saved"} address`} onClick={() => removeAddress(address.id)}>Delete</button>
                           </div>
                         </article>
                       ))}

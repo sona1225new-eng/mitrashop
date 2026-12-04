@@ -46,13 +46,9 @@ export async function POST(request) {
     await connectToDatabase();
     const input = parsed.data;
     const customerSession = await getCustomerSession();
-    let user = null;
-    if (customerSession) {
-      user = await Customer.findById(customerSession.sub);
-      if (!user || user.email !== input.customer.email.toLowerCase()) {
-        return Response.json({ error: "Signed-in customer does not match the checkout email." }, { status: 403 });
-      }
-    }
+    if (!customerSession) return Response.json({ error: "Customer login required." }, { status: 401 });
+    const user = await Customer.findById(customerSession.sub);
+    if (!user) return Response.json({ error: "Customer account was not found." }, { status: 401 });
 
     const slugs = [...new Set(input.items.map((item) => item.id))];
     const session = await mongoose.startSession();
@@ -98,8 +94,12 @@ export async function POST(request) {
         const status = "Placed";
         const orderData = {
           orderId,
-          user: user?._id || null,
-          customer: { ...input.customer, email: input.customer.email.toLowerCase() },
+          user: user._id,
+          customer: {
+            fullName: user.fullName,
+            email: user.email,
+            mobile: user.mobile,
+          },
           items,
           total,
           pricing: { subtotal, discount, couponCode: discount ? couponCode : null, shipping, grandTotal: total },
@@ -113,16 +113,6 @@ export async function POST(request) {
           deliveryAddress: input.deliveryAddress,
         };
         [order] = await Order.create([orderData], { session });
-        await Customer.findOneAndUpdate(
-          { email: input.customer.email.toLowerCase() },
-          { $setOnInsert: {
-            fullName: input.customer.fullName,
-            email: input.customer.email.toLowerCase(),
-            mobile: input.customer.mobile,
-            passwordHash: "",
-          } },
-          { upsert: true, new: true, setDefaultsOnInsert: true, session },
-        );
       });
     } finally {
       await session.endSession();

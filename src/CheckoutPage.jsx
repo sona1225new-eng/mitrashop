@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
@@ -37,8 +38,9 @@ const FIELD_IDS = [
 const cleanMobile = (value) => String(value || "").replace(/\D/g, "").slice(-10);
 
 export default function CheckoutPage() {
+  const router = useRouter();
   const { cart, clearCart } = useShopStore();
-  const { user, hydrated, isAuthenticated, addresses: authAddresses, addAddress, refreshOrdersFromStorage } = useAuth();
+  const { user, hydrated, isAuthenticated, addresses: authAddresses, addAddress } = useAuth();
 
   const savedAddresses = isAuthenticated ? authAddresses : [];
 
@@ -77,6 +79,10 @@ export default function CheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
   const [submissionError, setSubmissionError] = useState("");
+
+  useEffect(() => {
+    if (hydrated && !isAuthenticated) router.replace("/login?redirect=/checkout");
+  }, [hydrated, isAuthenticated, router]);
 
   function applySavedAddress(addr, currentUser = user) {
     if (!addr) return;
@@ -228,6 +234,10 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
+    if (!isAuthenticated || !user) {
+      router.replace("/login?redirect=/checkout");
+      return;
+    }
     if (cart.length === 0) {
       alert("Your cart is empty. Please add products before checking out.");
       return;
@@ -264,22 +274,22 @@ export default function CheckoutPage() {
       lng: selectedSavedAddress?.lng ?? null,
     };
 
-    if (saveAddress && selectedAddressId === "new" && isAuthenticated) {
-      addAddress({
-        fullName: newAddressObj.fullName,
-        email: newAddressObj.email,
-        mobile: newAddressObj.mobile,
-        address: newAddressObj.address,
-        landmark: newAddressObj.landmark,
-        city: newAddressObj.city,
-        state: newAddressObj.state,
-        pincode: newAddressObj.pincode,
-        isDefault: savedAddresses.length === 0,
-      });
-    }
-
     let response;
     try {
+      if (saveAddress && selectedAddressId === "new") {
+        await addAddress({
+          fullName: newAddressObj.fullName,
+          email: newAddressObj.email,
+          mobile: newAddressObj.mobile,
+          address: newAddressObj.address,
+          landmark: newAddressObj.landmark,
+          city: newAddressObj.city,
+          state: newAddressObj.state,
+          pincode: newAddressObj.pincode,
+          isDefault: savedAddresses.length === 0,
+        });
+      }
+
       response = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -307,7 +317,6 @@ export default function CheckoutPage() {
       const savedOrder = result.order;
       const orderRecord = {
         orderId: savedOrder.orderId,
-        userId: user?.id || null,
         status: savedOrder.status,
         createdAt: savedOrder.createdAt,
         customer: savedOrder.customer,
@@ -316,14 +325,6 @@ export default function CheckoutPage() {
         items: savedOrder.items,
         pricing: savedOrder.pricing,
       };
-
-      try {
-        const storedOrders = JSON.parse(window.localStorage.getItem("mitra-shop-orders") || "[]");
-        window.localStorage.setItem("mitra-shop-orders", JSON.stringify([orderRecord, ...storedOrders]));
-        refreshOrdersFromStorage();
-      } catch (error) {
-        console.error("Could not update the local order cache:", error);
-      }
 
       clearCart();
       setCompletedOrder(orderRecord);
@@ -360,7 +361,7 @@ export default function CheckoutPage() {
               </p>
 
               <div className="checkout-notice-pill">
-                🔒 <strong>Order saved:</strong> Your order has been recorded. No payment was charged by this demo checkout.
+                🔒 <strong>Order saved:</strong> Your order has been recorded. No payment was charged during checkout.
               </div>
 
               <div className="checkout-confirmation-grid">
@@ -864,7 +865,7 @@ export default function CheckoutPage() {
                           </div>
                         )}
                         <small className="checkout-demo-disclaimer">
-                          🔒 Demo UPI Mode: Seamless instant order verification for local testing.
+                          🔒 UPI processing is not connected; no funds are transferred.
                         </small>
                       </div>
                     )}
@@ -968,7 +969,7 @@ export default function CheckoutPage() {
                           </div>
                         </div>
                         <small className="checkout-demo-disclaimer">
-                          🔒 Demo Card Mode: No real banking API is invoked; do not enter sensitive real cards.
+                          🔒 Card processing is not connected; do not enter sensitive real card details.
                         </small>
                       </div>
                     )}

@@ -9,15 +9,15 @@ Recent work ne `src/CustomerDashboard.jsx` ko ek compact customer-account experi
 - Account dashboard mein ab Overview, My Orders, Addresses and Location aur Profile tabs hain.
 - Overview screen total orders, active orders, saved addresses, recent orders aur default-address summary dikhati hai.
 - My Orders screen status aur delivery-address filters, order timeline, item breakdown, payment method aur shipping-address details support karti hai.
-- Demo statuses ko user-friendly states mein normalize kiya gaya hai: Placed, Packed, Shipped, Out for delivery, Delivered aur Cancelled.
+- Order statuses ko user-friendly states mein normalize kiya gaya hai: Placed, Packed, Shipped, Out for delivery, Delivered aur Cancelled.
 - Addresses and Location section mein address add/edit/delete, default-address selection aur optional latitude/longitude support hai.
 - Browser ke geolocation API se current location li ja sakti hai; coordinates ke saath reverse address lookup OpenStreetMap/Nominatim se hoti hai aur location embed OpenStreetMap par render hota hai.
 - Profile section naam aur phone update karta hai; email read-only rehta hai aur dedicated password-change form hai.
-- Saved account state abhi bhi `src/AuthStore.jsx` ke browser `localStorage` demo stores se aata hai. `mitra-shop-*` keys user, addresses aur orders persist karti hain.
+- Customer sessions use the signed server-side session cookie; account profiles, addresses, and orders are loaded from MongoDB for the signed-in customer.
 - Address aur order records ke liye phone, pincode aur coordinate validation add kiya gaya hai.
 - Older dashboard navigation ke separate wishlist, cart, saved-payment, notifications, support aur security tabs ko is focused account rewrite mein replace kiya gaya hai. Wishlist aur cart ke direct links sidebar mein retain hain.
 
-> Account ka layout existing hai. Orders ab MongoDB se aate hain; customer login UI compatible demo auth ke saath customer session bhi establish karta hai. Checkout payment abhi bhi simulated hai.
+> Account ka layout existing hai. Customer login, addresses, and orders are backed by MongoDB. Checkout payment processing abhi bhi simulated hai.
 
 ## 1. Project overview
 
@@ -30,7 +30,7 @@ Category route mein canonical origin `https://mitrashop-sigma.vercel.app` config
 - Next.js App Router `16.4.6` (lockfile); React aur React DOM `19.3.1` (lockfile).
 - Styling plain CSS files se hai; Tailwind dependency/configuration nahi mili.
 - Products aur category seed data `src/catalogData.js` aur `src/categoriesData.js` mein hai; runtime catalog MongoDB se `/api/catalog` ke zariye load hota hai.
-- Cart, wishlist, saved addresses aur legacy demo profile browser `localStorage` mein persist hote hain. Checkout orders MongoDB mein save hote hain; signed-in customer ke `/account` orders database se refresh hote hain.
+- Cart aur wishlist browser `localStorage` mein persist hote hain. Customer addresses aur checkout orders MongoDB mein save hote hain; `/account` signed-in customer ke database records load karta hai.
 - Admin routes `/admin` par hain; alag admin JWT cookie aur protected `/api/admin/*` routes use karte hain.
 - External assets: Google Fonts aur Unsplash image URLs.
 - `dashboard/` ka separate stack: Express `4.21.2`, Mongoose `8.9.5`, MongoDB; package mein JWT, Cloudinary aur doosri dependencies bhi hain.
@@ -150,7 +150,7 @@ Current product/category images Unsplash photo IDs ke roop mein hain. Brand logo
 - **`ListingProductCard` — `src/ListingProductCard.jsx`:** sirf leaf listing cards; product detail ke recommendation card se alag.
 - **`CategoryLanding` — `src/CategoryLanding.jsx`:** category tiles wali landing view.
 - **Filters:** leaf filters `LeafCategoryListing.jsx` mein hain; existing non-leaf flow ke filters `ShopPages.jsx` mein. Dono ke kuch CSS classes shared hain.
-- **`ShopStore` / `AuthStore`:** app-wide React Context stores; cart/wishlist aur demo account data browser storage mein persist karte hain.
+- **`ShopStore` / `AuthStore`:** app-wide React Context stores; cart/wishlist browser storage mein persist hote hain, customer session/profile/addresses server-backed hain.
 
 - **`CustomerDashboard`:** account route ke focused tabs aur inline account styles `src/CustomerDashboard.jsx` mein hain: Overview, orders, addresses/location aur profile. Address/location UI browser geolocation aur OpenStreetMap/Nominatim external services use karti hai.
 
@@ -186,7 +186,7 @@ Leaf-only visual changes ke liye `LeafCategoryListing.jsx`, `ListingProductCard.
 - **Catalog unavailable:** `.env.local` mein `MONGODB_URI` aur optional `MONGODB_DB` verify karke `npm run seed` chalayein. Database unavailable ho to storefront existing static catalog use karta hai; dev mode mein warning dikhti hai.
 - **Broken product/category image:** image Unsplash asset ID ya full URL ho sakti hai. Admin uploads signed Cloudinary URL use karte hain.
 - **Category blank/empty ya fill kam:** product `id` aur category/sub-category `productIds` exact match hone chahiye. Fill-in sirf same-parent sibling mappings se hota hai aur filters active hone par nahi hota.
-- **Hydration/storage mismatch:** `ShopStore` aur `AuthStore` browser `localStorage` client mount ke baad read karte hain. Stale demo state ho to relevant `mitra-shop-*` keys clear karke retest karein; storage errors console mein check karein.
+- **Hydration/storage mismatch:** `ShopStore` browser `localStorage` client mount ke baad read karta hai; customer session and account data load from server APIs. Storage/network errors console mein check karein.
 - **Build fail:** root par `npm install` aur `npm run build` chalayein. Tailwind setup/config is project mein present nahi hai; Tailwind commands assume na karein.
 - **Unknown category slug:** current category resolver miss hone par page first category fallback le sakta hai; slug, alias aur product IDs verify karein. **TODO: confirm intended 404 behavior.**
 
@@ -194,9 +194,9 @@ Leaf-only visual changes ke liye `LeafCategoryListing.jsx`, `ListingProductCard.
 
 - Repository source mein `TODO`/`FIXME` comments nahi mile.
 - Kaafi sub-categories mein empty `productIds` hain; current demo catalog sparse hai. Isliye har leaf ke liye four unique cards ya 12+ pagination data se guarantee nahi hoti.
-- Cart, wishlist, saved addresses aur legacy customer profile local storage mein rehte hain. New/legacy customer login database session sync karta hai; checkout orders MongoDB mein saved hote hain. Checkout payment simulated hai, payment gateway nahi hai.
+- Cart aur wishlist local storage mein rehte hain. Customer profile, addresses, and orders are stored in MongoDB and scoped to the signed-in customer. Checkout payment simulated hai, payment gateway nahi hai.
 - Header search currently products section par scroll karta hai; query se product filtering nahi karta. Footer newsletter submit handler bhi data/API submit nahi karta.
-- `/account` ka current implementation demo customer data aur browser `localStorage` par based hai; real backend order lifecycle, payment integration aur server-side password/account management nahi hai.
+- `/account` database-backed customer profile, orders, and addresses dikhata hai. Password reset and payment-gateway integrations are not available.
 - Address geolocation third-party browser permission aur OpenStreetMap/Nominatim/network availability par depend karti hai. Reverse lookup aur map embed failure par manual address entry available rehti hai.
 - Main storefront test/lint scripts aur supported Node.js version package metadata mein defined nahi hain.
 - Live URL/status, Vercel settings, `#7c4ddb` token, local image dimensions, dashboard env-variable usage aur unknown-category 404 behavior: **TODO: confirm**.

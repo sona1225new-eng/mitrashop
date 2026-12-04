@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { requireAdminApi } from "../../../../../src/lib/adminAuth.js";
 import { connectToDatabase } from "../../../../../src/lib/db.js";
 import { orderStatusSchema } from "../../../../../src/lib/adminSchemas.js";
@@ -54,6 +55,23 @@ export async function PATCH(request, context) {
       await order.save();
     }
     return Response.json({ item: order });
+  } catch (error) {
+    return databaseError(error);
+  }
+}
+
+export async function DELETE(request, context) {
+  const authError = await requireAdminApi();
+  if (authError) return authError;
+  try {
+    await connectToDatabase();
+    const { id } = await context.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return Response.json({ error: "Order not found." }, { status: 404 });
+    }
+    const item = await Order.findByIdAndDelete(id).select("_id").lean();
+    if (!item) return Response.json({ error: "Order not found." }, { status: 404 });
+    return Response.json({ ok: true, id: String(item._id) });
   } catch (error) {
     return databaseError(error);
   }
