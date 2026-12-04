@@ -2,14 +2,15 @@ import sanitizeHtml from "sanitize-html";
 
 const articleHtmlOptions = {
   allowedTags: [
-    "a", "blockquote", "br", "caption", "code", "del", "div", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img",
-    "li", "ol", "p", "pre", "s", "strong", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul",
+    "a", "blockquote", "br", "button", "caption", "code", "del", "div", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img",
+    "li", "ol", "p", "pre", "s", "span", "strong", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul",
   ],
   allowedAttributes: {
     a: ["href", "name", "target", "rel"],
     blockquote: ["style"],
+    button: ["class", "type"],
     code: ["class"],
-    div: ["style"],
+    div: ["class", "style"],
     h1: ["style"],
     h2: ["style"],
     h3: ["style"],
@@ -18,6 +19,7 @@ const articleHtmlOptions = {
     h6: ["style"],
     img: ["src", "alt", "title"],
     p: ["style"],
+    span: ["class"],
   },
   allowedStyles: {
     blockquote: { "text-align": [/^(left|center|right|justify)$/] },
@@ -31,7 +33,10 @@ const articleHtmlOptions = {
     p: { "text-align": [/^(left|center|right|justify)$/] },
   },
   allowedClasses: {
+    button: ["article-code-block__copy"],
     code: ["language-*"],
+    div: ["article-code-block", "article-code-block__header"],
+    span: ["article-code-block__language"],
   },
   allowedSchemes: ["http", "https", "mailto"],
   allowedSchemesByTag: { img: ["http", "https"] },
@@ -51,7 +56,7 @@ function escapeHtml(value) {
 
 export function sanitizeArticleContent(content) {
   const source = String(content || "");
-  const hasArticleMarkup = /<\/?(?:a|blockquote|br|caption|code|del|div|em|h[1-6]|hr|img|li|ol|p|pre|s|strong|table|tbody|td|tfoot|th|thead|tr|u|ul)(?:\s|>|\/)/i.test(source);
+  const hasArticleMarkup = /<\/?(?:a|blockquote|br|button|caption|code|del|div|em|h[1-6]|hr|img|li|ol|p|pre|s|span|strong|table|tbody|td|tfoot|th|thead|tr|u|ul)(?:\s|>|\/)/i.test(source);
   const html = hasArticleMarkup
     ? source
     : source.split(/\n\s*\n/).map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`).join("");

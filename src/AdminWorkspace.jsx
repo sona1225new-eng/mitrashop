@@ -5,16 +5,40 @@ import { usePathname, useRouter } from "next/navigation";
 import { adminLoginSchema, articleSchema, categorySchema, productSchema } from "./lib/adminSchemas.js";
 
 const navigation = [
-  ["dashboard", "Overview", "▦", "/admin"],
-  ["products", "Products", "▣", "/admin/products"],
-  ["inventory", "Inventory", "◫", "/admin/inventory"],
-  ["projects", "Ready-made projects", "◇", "/admin/projects"],
-  ["categories", "Categories", "▤", "/admin/categories"],
-  ["articles", "Blogs & tutorials", "▧", "/admin/articles"],
-  ["orders", "Orders", "▧", "/admin/orders"],
-  ["customers", "Customers", "♙", "/admin/customers"],
-  ["analytics", "Analytics", "⌁", "/admin/analytics"],
+  ["dashboard", "Overview", "overview", "/admin"],
+  ["products", "Products", "products", "/admin/products"],
+  ["inventory", "Inventory", "inventory", "/admin/inventory"],
+  ["projects", "Ready-made projects", "projects", "/admin/projects"],
+  ["categories", "Categories", "categories", "/admin/categories"],
+  ["articles", "Blogs & tutorials", "articles", "/admin/articles"],
+  ["orders", "Orders", "orders", "/admin/orders"],
+  ["customers", "Customers", "customers", "/admin/customers"],
+  ["analytics", "Analytics", "analytics", "/admin/analytics"],
 ];
+const lineIconArtwork = {
+  overview: <><rect x="3.5" y="3.5" width="7" height="7" rx="1" /><rect x="13.5" y="3.5" width="7" height="7" rx="1" /><rect x="3.5" y="13.5" width="7" height="7" rx="1" /><rect x="13.5" y="13.5" width="7" height="7" rx="1" /></>,
+  products: <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12v8.5" /></>,
+  inventory: <><path d="M4 4.5h16v6H4zM4 13.5h7v6H4zM14 13.5h6v6h-6z" /><path d="M8 7.5h8M7.5 16.5h.01M17 16.5h.01" /></>,
+  projects: <><path d="M12 3.5 14 9l5.5 2-5.5 2-2 5.5L10 13l-5.5-2L10 9l2-5.5Z" /><path d="m18.5 16 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" /></>,
+  categories: <><path d="M3.5 6.5h7l2 2h8v10h-17z" /><path d="M3.5 8.5v-3h7l2 2" /></>,
+  articles: <><path d="M5 4.5h10a4 4 0 0 1 4 4v11H9a4 4 0 0 1-4-4v-11Z" /><path d="M5 15.5a4 4 0 0 1 4-4h10M9 8h6" /></>,
+  orders: <><path d="M5 8h14l1 12H4L5 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2M8 12h8" /></>,
+  customers: <><circle cx="9" cy="8" r="3" /><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 2.5 3.7V20" /></>,
+  analytics: <><path d="M4 20V11M10 20V5M16 20v-8M22 20H2" /><path d="m3 8 6-4 5 5 7-6" /></>,
+  bold: <><path d="M7 4.5h5.5a3.5 3.5 0 0 1 0 7H7z" /><path d="M7 11.5h6.5a4 4 0 0 1 0 8H7z" /></>,
+  italic: <><path d="M14 4h6M4 20h6M14 4 10 20" /></>,
+  underline: <><path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" /></>,
+  list: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r=".7" /><circle cx="4.5" cy="12" r=".7" /><circle cx="4.5" cy="18" r=".7" /></>,
+  quote: <><path d="M9 11H4V6h7v6l-4 6M20 11h-5V6h7v6l-4 6" /></>,
+  link: <><path d="m10 13.5 4-4M8.5 15l-1 1a4 4 0 0 1-5.5-5.8l4-4A4 4 0 0 1 12 6M15.5 9l1-1A4 4 0 0 1 22 13.8l-4 4A4 4 0 0 1 12 18" /></>,
+  image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m4 17 5-5 3 3 3-4 5 6" /></>,
+  table: <><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M3 9.5h18M3 14.5h18M9 4v16M15 4v16" /></>,
+  code: <><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></>,
+  divider: <><path d="M4 8h16M4 16h16" /><path d="M8 12h8" /></>,
+};
+function LineIcon({ name }) {
+  return <svg className="admin-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{lineIconArtwork[name]}</svg>;
+}
 const orderStatuses = ["Placed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"];
 const money = (value) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
 const dateText = (value) => value ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
@@ -90,7 +114,7 @@ export function AdminFrame({ children }) {
         <nav className="admin-nav" aria-label="Admin navigation">
           {navigation.map(([key, label, icon, href]) => (
             <a key={key} href={href} className={active === key ? "is-active" : ""} onClick={() => setDrawerOpen(false)}>
-              <span className="admin-nav__icon" aria-hidden="true">{icon}</span><span>{label}</span>
+              <span className="admin-nav__icon"><LineIcon name={icon} /></span><span>{label}</span>
             </a>
           ))}
         </nav>
@@ -388,7 +412,13 @@ function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
   );
 }
 
-const articleLanguages = ["javascript", "typescript", "python", "html", "css", "bash", "json", "sql", "java", "c", "cpp", "csharp", "go", "rust", "php", "text"];
+const articleLanguages = [
+  ["arduino", "Arduino"],
+  ["python", "Python"],
+  ["cpp", "C++"],
+  ["javascript", "JavaScript"],
+  ["html", "HTML"],
+];
 const formatOptions = [
   ["<p>", "Paragraph"],
   ["<h1>", "Heading 1"],
@@ -399,24 +429,20 @@ const formatOptions = [
   ["<h6>", "Heading 6"],
 ];
 const inlineToolbar = [
-  ["bold", "Bold", "B"],
-  ["italic", "Italic", "I"],
-  ["underline", "Underline", "U"],
-  ["strikeThrough", "Strikethrough", "S"],
-  ["insertUnorderedList", "Bulleted list", "• List"],
-  ["insertOrderedList", "Numbered list", "1. List"],
-  ["justifyLeft", "Align left", "⇤"],
-  ["justifyCenter", "Align center", "↔"],
-  ["justifyRight", "Align right", "⇥"],
-  ["formatBlock", "Block quote", "“ Quote", "<blockquote>"],
+  ["bold", "Bold", "bold"],
+  ["italic", "Italic", "italic"],
+  ["underline", "Underline", "underline"],
+  ["insertUnorderedList", "Bulleted list", "list"],
+  ["formatBlock", "Block quote", "quote", "<blockquote>"],
 ];
 
-function RichTextEditor({ initialContent, onChange }) {
+function RichTextEditor({ initialContent, onChange, onUploadingChange }) {
   const editorRef = useRef(null);
   const fileInputRef = useRef(null);
   const savedRange = useRef(null);
+  const activeTableRef = useRef(null);
   const [activeWidget, setActiveWidget] = useState("");
-  const [codeLanguage, setCodeLanguage] = useState("javascript");
+  const [codeLanguage, setCodeLanguage] = useState("arduino");
   const [codeSnippet, setCodeSnippet] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [imageUrl, setImageUrl] = useState("");
@@ -424,6 +450,7 @@ function RichTextEditor({ initialContent, onChange }) {
   const [tableRows, setTableRows] = useState(3);
   const [tableColumns, setTableColumns] = useState(3);
   const [tableHeader, setTableHeader] = useState(true);
+  const [tableSelected, setTableSelected] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [editorError, setEditorError] = useState("");
   const [characterCount, setCharacterCount] = useState(0);
@@ -443,6 +470,11 @@ function RichTextEditor({ initialContent, onChange }) {
     const selection = window.getSelection();
     if (selection?.rangeCount && editorRef.current?.contains(selection.anchorNode)) {
       savedRange.current = selection.getRangeAt(0).cloneRange();
+      const anchor = selection.anchorNode.nodeType === Node.ELEMENT_NODE
+        ? selection.anchorNode
+        : selection.anchorNode.parentElement;
+      activeTableRef.current = anchor?.closest("td, th")?.closest("table") || null;
+      setTableSelected(Boolean(activeTableRef.current));
     }
   }
 
@@ -507,15 +539,41 @@ function RichTextEditor({ initialContent, onChange }) {
     setActiveWidget((current) => current === name ? "" : name);
   }
 
+  function focusTableCell(cell) {
+    if (!cell || !editorRef.current) return;
+    editorRef.current.focus();
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    savedRange.current = range.cloneRange();
+  }
+
   function insertCodeBlock(event) {
     event.preventDefault();
     if (!codeSnippet.trim()) return;
+    const [language, languageLabel] = articleLanguages.find(([value]) => value === codeLanguage) || articleLanguages[0];
+    const block = document.createElement("div");
+    block.className = "article-code-block";
+    const header = document.createElement("div");
+    header.className = "article-code-block__header";
+    const label = document.createElement("span");
+    label.className = "article-code-block__language";
+    label.textContent = languageLabel;
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "article-code-block__copy";
+    copyButton.textContent = "Copy";
+    header.append(label, copyButton);
     const code = document.createElement("code");
-    code.className = `language-${codeLanguage}`;
+    code.className = `language-${language}`;
     code.textContent = codeSnippet;
     const pre = document.createElement("pre");
     pre.append(code);
-    insertHtml(`${pre.outerHTML}<p><br></p>`);
+    block.append(header, pre);
+    insertHtml(`${block.outerHTML}<p><br></p>`);
     setCodeSnippet("");
     setActiveWidget("");
   }
@@ -591,14 +649,17 @@ function RichTextEditor({ initialContent, onChange }) {
       return;
     }
     setUploadingImage(true);
+    onUploadingChange(true);
     setEditorError("");
     try {
       const source = await uploadImageToCloudinary(file);
       insertImage(source, file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "));
+      setActiveWidget("");
     } catch (error) {
       setEditorError(error.message);
     } finally {
       setUploadingImage(false);
+      onUploadingChange(false);
       editorRef.current?.focus();
     }
   }
@@ -625,9 +686,77 @@ function RichTextEditor({ initialContent, onChange }) {
     setActiveWidget("");
   }
 
+  function updateTable(action) {
+    const table = activeTableRef.current;
+    if (!table || !editorRef.current) return;
+    const anchor = savedRange.current?.startContainer;
+    const anchorElement = anchor?.nodeType === Node.ELEMENT_NODE ? anchor : anchor?.parentElement;
+    const selectedCell = anchorElement?.closest("td, th");
+    const selectedRow = selectedCell?.closest("tr");
+    const rows = Array.from(table.rows);
+    const columns = Math.max(0, ...rows.map((row) => row.cells.length));
+
+    if (action === "add-row") {
+      const body = table.tBodies[0] || table.createTBody();
+      const insertAt = selectedRow?.parentElement === body
+        ? Array.from(body.rows).indexOf(selectedRow) + 1
+        : 0;
+      const newRow = body.insertRow(insertAt);
+      for (let column = 0; column < Math.max(columns, 1); column += 1) newRow.insertCell();
+      focusTableCell(newRow.cells[0]);
+    } else if (action === "remove-row") {
+      if (rows.length <= 1) return;
+      const rowToRemove = selectedRow && table.contains(selectedRow) ? selectedRow : rows[rows.length - 1];
+      const rowIndex = rows.indexOf(rowToRemove);
+      rowToRemove.remove();
+      const remainingRow = table.rows[Math.min(rowIndex, table.rows.length - 1)];
+      focusTableCell(remainingRow?.cells[0]);
+    } else if (action === "add-column") {
+      let firstAddedCell = null;
+      rows.forEach((row) => {
+        const cell = document.createElement(row.parentElement.tagName === "THEAD" ? "th" : "td");
+        cell.textContent = row.parentElement.tagName === "THEAD" ? "Heading" : "Cell";
+        row.append(cell);
+        if (!firstAddedCell) firstAddedCell = cell;
+      });
+      focusTableCell(firstAddedCell);
+    } else if (action === "remove-column") {
+      if (columns <= 1) return;
+      const columnIndex = selectedCell?.cellIndex ?? columns - 1;
+      let nextCell = null;
+      rows.forEach((row) => {
+        const cell = row.cells[columnIndex];
+        if (cell) {
+          if (!nextCell) nextCell = row.cells[columnIndex + 1] || row.cells[columnIndex - 1];
+          cell.remove();
+        }
+      });
+      focusTableCell(nextCell);
+    }
+    activeTableRef.current = table;
+    setTableSelected(table.rows.length > 0);
+    publishEditorChange();
+  }
+
+  async function copyInsertedCode(event) {
+    const button = event.target.closest(".article-code-block__copy");
+    if (!button || !editorRef.current?.contains(button)) return;
+    event.preventDefault();
+    const code = button.closest(".article-code-block")?.querySelector("pre code");
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code.textContent || "");
+      button.classList.add("is-copied");
+      window.setTimeout(() => button.classList.remove("is-copied"), 1400);
+    } catch {
+      setEditorError("Could not copy the code block. Check clipboard permissions and try again.");
+    }
+  }
+
   function handleEditorInput(event) {
     setCharacterCount(event.currentTarget.innerText.length);
     onChange(event.currentTarget.innerHTML);
+    saveCurrentSelection();
   }
 
   return (
@@ -639,27 +768,23 @@ function RichTextEditor({ initialContent, onChange }) {
           </select>
         </label>
         <span className="article-editor-toolbar__divider" aria-hidden="true" />
-        {inlineToolbar.map(([command, label, text, value]) => (
+        {inlineToolbar.map(([command, label, icon, value]) => (
           <button key={command} type="button" title={label} aria-label={label} onMouseDown={rememberSelection} onClick={() => runCommand(command, value)}>
-            {text}
+            <LineIcon name={icon} />
           </button>
         ))}
-        <button type="button" title="Insert or edit link" onMouseDown={rememberSelection} onClick={() => openWidget("link")}>↗ Link</button>
-        <button type="button" title="Insert image from your device" disabled={uploadingImage} onMouseDown={rememberSelection} onClick={() => fileInputRef.current?.click()}>{uploadingImage ? "Uploading…" : "▧ Image"}</button>
+        <button type="button" title="Insert or edit link" aria-label="Insert or edit link" onMouseDown={rememberSelection} onClick={() => openWidget("link")}><LineIcon name="link" /></button>
+        <button type="button" className={activeWidget === "image" ? "is-selected" : ""} title="Insert image" aria-label="Insert image" aria-expanded={activeWidget === "image"} onMouseDown={rememberSelection} onClick={() => openWidget("image")}><LineIcon name="image" /></button>
         <input ref={fileInputRef} className="article-editor-file-input" type="file" accept="image/*" aria-label="Choose image to upload" onChange={uploadInlineImage} />
-        <button type="button" className={activeWidget === "image" ? "is-selected" : ""} title="Insert image from URL" onMouseDown={rememberSelection} onClick={() => openWidget("image")}>Image URL</button>
-        <button type="button" className={activeWidget === "table" ? "is-selected" : ""} title="Create a table" onMouseDown={rememberSelection} onClick={() => openWidget("table")}>▦ Table</button>
-        <button type="button" title="Insert horizontal line" onMouseDown={rememberSelection} onClick={() => runCommand("insertHorizontalRule")}>― Line</button>
-        <button type="button" title="Undo" onMouseDown={rememberSelection} onClick={() => runCommand("undo")}>↶</button>
-        <button type="button" title="Redo" onMouseDown={rememberSelection} onClick={() => runCommand("redo")}>↷</button>
-        <button type="button" className={activeWidget === "code" ? "is-selected" : ""} aria-expanded={activeWidget === "code"} onMouseDown={rememberSelection} onClick={() => openWidget("code")}>＋ Code block</button>
-        <button type="button" title="Inline code" onMouseDown={rememberSelection} onClick={() => runCommand("inlineCode")}>{"</>"}</button>
+        <button type="button" className={`article-editor-toolbar__featured${activeWidget === "table" ? " is-selected" : ""}`} title="Create or edit a table" aria-label="Create or edit a table" aria-expanded={activeWidget === "table"} onMouseDown={rememberSelection} onClick={() => openWidget("table")}><LineIcon name="table" /><span>Table</span></button>
+        <button type="button" className={`article-editor-toolbar__featured${activeWidget === "code" ? " is-selected" : ""}`} title="Insert a code block" aria-label="Insert a code block" aria-expanded={activeWidget === "code"} onMouseDown={rememberSelection} onClick={() => openWidget("code")}><LineIcon name="code" /><span>Code</span></button>
+        <button type="button" title="Insert a divider" aria-label="Insert a divider" onMouseDown={rememberSelection} onClick={() => runCommand("insertHorizontalRule")}><LineIcon name="divider" /></button>
       </div>
       {activeWidget === "code" && (
         <div className="article-insert-widget">
           <label className="admin-field">Language
             <select value={codeLanguage} onChange={(event) => setCodeLanguage(event.target.value)}>
-              {articleLanguages.map((language) => <option key={language} value={language}>{language}</option>)}
+              {articleLanguages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           <label className="admin-field">Code snippet<textarea rows="5" value={codeSnippet} onChange={(event) => setCodeSnippet(event.target.value)} placeholder={"function hello() {\n  console.log('Hello, world!');\n}"} /></label>
@@ -677,6 +802,7 @@ function RichTextEditor({ initialContent, onChange }) {
         <div className="article-insert-widget article-insert-widget--inline">
           <label className="admin-field">Image URL<input type="url" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyImageUrl(event); }} placeholder="https://…" required /></label>
           <label className="admin-field">Alternative text<input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyImageUrl(event); }} placeholder="Describe the image" /></label>
+          <button type="button" className="admin-button admin-button--secondary" disabled={uploadingImage} onMouseDown={rememberSelection} onClick={() => fileInputRef.current?.click()}>{uploadingImage ? "Uploading…" : "Browse and upload"}</button>
           <button type="button" className="admin-button admin-button--primary" onClick={applyImageUrl}>Insert image</button>
         </div>
       )}
@@ -686,6 +812,13 @@ function RichTextEditor({ initialContent, onChange }) {
           <label className="admin-field">Columns<input type="number" min="1" max="10" value={tableColumns} onChange={(event) => setTableColumns(Math.min(10, Math.max(1, Number(event.target.value))))} onKeyDown={(event) => { if (event.key === "Enter") insertTable(event); }} /></label>
           <label className="article-editor-check"><input type="checkbox" checked={tableHeader} onChange={(event) => setTableHeader(event.target.checked)} /> First row is a header</label>
           <button type="button" className="admin-button admin-button--primary" onClick={insertTable}>Insert table</button>
+          {tableSelected && <div className="article-table-controls" aria-label="Edit selected table">
+            <span>Selected table</span>
+            <button type="button" onMouseDown={rememberSelection} onClick={() => updateTable("add-row")}>＋ Row</button>
+            <button type="button" disabled={activeTableRef.current?.rows.length <= 1} onMouseDown={rememberSelection} onClick={() => updateTable("remove-row")}>− Row</button>
+            <button type="button" onMouseDown={rememberSelection} onClick={() => updateTable("add-column")}>＋ Column</button>
+            <button type="button" disabled={Math.min(...Array.from(activeTableRef.current?.rows || [], (row) => row.cells.length)) <= 1} onMouseDown={rememberSelection} onClick={() => updateTable("remove-column")}>− Column</button>
+          </div>}
         </div>
       )}
       {editorError && <p className="article-editor-error" role="alert">{editorError}</p>}
@@ -707,6 +840,7 @@ function RichTextEditor({ initialContent, onChange }) {
           document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
           publishEditorChange();
         }}
+        onClick={copyInsertedCode}
       />
       <div className="article-editor-footer"><span>Formatting is preserved in the published article.</span><span>{characterCount} characters</span></div>
     </div>
@@ -715,10 +849,15 @@ function RichTextEditor({ initialContent, onChange }) {
 
 export function AdminArticleEditor({ id = null }) {
   const router = useRouter();
+  const coverInputRef = useRef(null);
   const [articleId, setArticleId] = useState(id);
   const [form, setForm] = useState(emptyArticle());
   const [loading, setLoading] = useState(Boolean(articleId));
   const [busy, setBusy] = useState(false);
+  const [coverUploading, setCoverUploading] = useState(false);
+  const [inlineImageUploading, setInlineImageUploading] = useState(false);
+  const [coverError, setCoverError] = useState("");
+  const [showCoverUrl, setShowCoverUrl] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -755,6 +894,30 @@ export function AdminArticleEditor({ id = null }) {
     setMessage("");
   }
 
+  async function uploadCoverImage(event) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setCoverError("Choose an image file.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setCoverError("Images must be 10 MB or smaller.");
+      return;
+    }
+    setCoverUploading(true);
+    setCoverError("");
+    try {
+      update("coverImage", await uploadImageToCloudinary(file));
+      setShowCoverUrl(false);
+    } catch (uploadError) {
+      setCoverError(uploadError.message);
+    } finally {
+      setCoverUploading(false);
+    }
+  }
+
   async function save(status) {
     const nextForm = { ...form, status };
     const parsed = articleSchema.safeParse(nextForm);
@@ -787,25 +950,24 @@ export function AdminArticleEditor({ id = null }) {
   if (loading) return <div className="admin-loading"><span className="admin-spinner" /> Loading article…</div>;
 
   return (
-    <form className="article-writing-page" onSubmit={(event) => { event.preventDefault(); save(form.status); }}>
+    <form className="article-writing-page" onSubmit={(event) => { event.preventDefault(); save("published"); }}>
       <div className="article-writing-header">
         <div>
-          <a className="article-back-link" href="/admin/articles">← All articles</a>
-          <span className="admin-eyebrow">JOURNAL &amp; LEARNING</span>
+          <span className="admin-eyebrow">BLOGS &amp; TUTORIALS</span>
           <h2>{articleId ? "Edit article" : "Write an article"}</h2>
         </div>
         <div className="article-writing-actions">
-          <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => save("draft")}>{busy ? "Saving…" : "Save draft"}</button>
-          <button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? "Saving…" : form.status === "published" ? "Update article" : "Publish"}</button>
+          <button type="button" className="admin-button admin-button--secondary" disabled={busy || coverUploading || inlineImageUploading} onClick={() => save("draft")}>{busy ? "Saving…" : "Save draft"}</button>
+          <button type="submit" className="admin-button admin-button--primary" disabled={busy || coverUploading || inlineImageUploading}>{busy ? "Publishing…" : "Publish"}</button>
         </div>
       </div>
       {error && <p className="admin-form-error" role="alert">{error}</p>}
       {message && <p className="admin-notice article-editor-success" role="status">{message}</p>}
       <div className="article-writing-layout">
         <div className="article-writing-main">
-          <section className="admin-panel article-details-panel">
-            <label className="admin-field">Article title
-              <input className="article-title-input" value={form.title} onChange={(event) => {
+          <section className="admin-panel article-editor-card">
+            <label className="article-title-label">
+              <input className="article-title-input" aria-label="Article title" placeholder="Article title" value={form.title} onChange={(event) => {
                 const title = event.target.value;
                 setForm((current) => ({
                   ...current,
@@ -813,41 +975,60 @@ export function AdminArticleEditor({ id = null }) {
                   slug: !articleId && (!current.slug || current.slug === slugify(current.title)) ? slugify(title) : current.slug,
                 }));
                 setDirty(true);
-              }} placeholder="Give your article a clear, engaging title" required />
+              }} required />
             </label>
-            <label className="admin-field">URL slug
-              <div className="article-slug-field"><span>/blog/</span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></div>
-            </label>
-          </section>
-          <section className="admin-panel article-content-panel">
-            <div className="admin-panel__heading"><div><h3>Article content</h3><p>Write with headings, lists, quotes, and formatted code.</p></div></div>
-            <RichTextEditor key={editorKey} initialContent={form.content} onChange={(content) => update("content", content)} />
-          </section>
-          <section className="admin-panel">
-            <label className="admin-field">Excerpt
-              <textarea rows="3" maxLength="600" value={form.excerpt} onChange={(event) => update("excerpt", event.target.value)} placeholder="A short summary shown on article cards." />
-              <small>{form.excerpt.length}/600 characters</small>
-            </label>
+            <RichTextEditor key={editorKey} initialContent={form.content} onChange={(content) => update("content", content)} onUploadingChange={setInlineImageUploading} />
+            <details className="article-editor-details">
+              <summary>Excerpt and publishing details</summary>
+              <div className="article-editor-details__fields">
+                <label className="admin-field">URL slug
+                  <div className="article-slug-field"><span>/blog/</span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></div>
+                </label>
+                <label className="admin-field">Excerpt
+                  <textarea rows="3" maxLength="600" value={form.excerpt} onChange={(event) => update("excerpt", event.target.value)} placeholder="A short summary shown on article cards." />
+                  <small>{form.excerpt.length}/600 characters</small>
+                </label>
+                <label className="admin-field">Author
+                  <input value={form.author} onChange={(event) => update("author", event.target.value)} placeholder="Mitra Shop" />
+                </label>
+              </div>
+            </details>
           </section>
         </div>
         <aside className="article-writing-sidebar">
-          <section className="admin-panel">
-            <div className="admin-panel__heading"><div><h3>Publish</h3><p>Control where this article appears.</p></div></div>
-            <div className="article-status-line"><span>Status</span><StatusPill status={form.status} /></div>
-            <label className="admin-field">Content type
-              <select value={form.type} onChange={(event) => update("type", event.target.value)}><option value="blog">Blog post</option><option value="tutorial">Tutorial</option></select>
+          <section className="admin-panel article-sidebar-card">
+            <h3>Status</h3>
+            <label className="admin-field">
+              <select aria-label="Article status" value={form.status} onChange={(event) => update("status", event.target.value)}><option value="draft">Draft</option><option value="published">Published</option></select>
             </label>
-            <label className="admin-field">Author
-              <input value={form.author} onChange={(event) => update("author", event.target.value)} placeholder="Mitra Shop" />
-            </label>
-            {form.status === "published" && form.slug && <a className="admin-text-link" href={`/blog/${form.slug}`} target="_blank" rel="noreferrer">View published article ↗</a>}
           </section>
-          <section className="admin-panel">
-            <div className="admin-panel__heading"><div><h3>Featured image</h3><p>Use a public image URL.</p></div></div>
-            <label className="admin-field">Image URL
-              <input type="url" value={form.coverImage} onChange={(event) => update("coverImage", event.target.value)} placeholder="https://…" />
+          <section className="admin-panel article-sidebar-card">
+            <h3>Category</h3>
+            <label className="admin-field">
+              <select aria-label="Article category" value={form.type} onChange={(event) => update("type", event.target.value)}><option value="blog">Blog</option><option value="tutorial">Tutorial</option></select>
             </label>
-            {form.coverImage && <img className="article-cover-preview" src={form.coverImage} alt="Article cover preview" />}
+          </section>
+          <section className="admin-panel article-sidebar-card article-cover-card">
+            <h3>Cover image</h3>
+            <input ref={coverInputRef} className="article-cover-file-input" type="file" accept="image/*" aria-label="Choose cover image" disabled={coverUploading} onChange={uploadCoverImage} />
+            {form.coverImage ? (
+              <div className="article-cover-preview-wrap">
+                <img className="article-cover-preview" src={form.coverImage} alt="Cover preview" />
+                <div className="article-cover-actions">
+                  <button type="button" onClick={() => coverInputRef.current?.click()} disabled={coverUploading}>{coverUploading ? "Uploading…" : "Change image"}</button>
+                  <button type="button" onClick={() => update("coverImage", "")}>Remove</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="article-cover-dropzone" onClick={() => coverInputRef.current?.click()} disabled={coverUploading}>
+                {coverUploading ? "Uploading…" : "＋ Add image"}
+              </button>
+            )}
+            <button type="button" className="article-cover-url-toggle" onClick={() => setShowCoverUrl((shown) => !shown)}>{showCoverUrl ? "Hide image URL" : "Use image URL instead"}</button>
+            {showCoverUrl && <label className="admin-field article-cover-url-field">Image URL
+              <input type="url" value={form.coverImage} onChange={(event) => update("coverImage", event.target.value)} placeholder="https://…" />
+            </label>}
+            {coverError && <p className="article-cover-error" role="alert">{coverError}</p>}
           </section>
         </aside>
       </div>

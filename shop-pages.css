@@ -1271,12 +1271,23 @@
 .journal-article__content blockquote { margin: 22px 0; padding: 5px 0 5px 18px; border-left: 3px solid var(--shop-primary); color: #766d84; }
 .journal-article__content a { color: var(--shop-primary); text-decoration: underline; }
 .journal-article__content code { padding: 2px 5px; border-radius: 4px; background: #f1edf6; color: #6740a2; font-family: Consolas, "Courier New", monospace; font-size: .9em; }
-.journal-article__content pre { overflow-x: auto; margin: 20px 0; padding: 18px; border-radius: 10px; background: #211d2b; color: #f4efff; line-height: 1.65; }
-.journal-article__content pre code { padding: 0; background: none; color: inherit; }
+.journal-article__content > pre { overflow-x: auto; margin: 20px 0; padding: 16px; border-radius: 11px; background: #1b1530; color: #f5f2fb; font: 13px/1.65 Consolas, "Courier New", monospace; }
+.journal-article__content > pre code { padding: 0; background: transparent; color: inherit; font: inherit; }
+.journal-article__content .article-code-block { overflow: hidden; margin: 20px 0; border-radius: 11px; background: #1b1530; color: #f5f2fb; }
+.journal-article__content .article-code-block__header { display: flex; min-height: 34px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 14px; background: #29213e; color: #b6adc9; font-size: 11px; }
+.journal-article__content .article-code-block__language { font-weight: 600; }
+.journal-article__content .article-code-block__copy { padding: 4px 0 4px 10px; border: 0; background: transparent; color: #d2cbe0; font: inherit; cursor: pointer; }
+.journal-article__content .article-code-block__copy:hover { color: #fff; }
+.journal-article__content .article-code-block__copy.is-copied { font-size: 0; }
+.journal-article__content .article-code-block__copy.is-copied::after { content: "Copied"; font-size: 11px; }
+.journal-article__content .article-code-block__copy.has-copy-error { color: #ffb7bd; font-size: 0; }
+.journal-article__content .article-code-block__copy.has-copy-error::after { content: "Copy failed"; font-size: 11px; }
+.journal-article__content .article-code-block pre { overflow-x: auto; margin: 0; padding: 15px 16px 18px; background: transparent; color: #f5f2fb; font: 13px/1.65 Consolas, "Courier New", monospace; white-space: pre; }
+.journal-article__content .article-code-block pre code { padding: 0; background: transparent; color: inherit; font: inherit; }
 .journal-article__content img { display: block; max-width: 100%; height: auto; margin: 22px auto; border-radius: 8px; }
 .journal-article__content table { display: block; width: 100%; overflow-x: auto; margin: 22px 0; border-collapse: collapse; }
-.journal-article__content th, .journal-article__content td { min-width: 90px; padding: 9px 12px; border: 1px solid var(--shop-line); text-align: left; vertical-align: top; }
-.journal-article__content th { background: #f7f4fa; color: var(--shop-deep); font-weight: 700; }
+.journal-article__content th, .journal-article__content td { min-width: 90px; padding: 9px 12px; border: 1px solid #e2d9ed; text-align: left; vertical-align: top; }
+.journal-article__content th { background: #f2ecfa; color: var(--shop-deep); font-weight: 700; }
 .journal-article__content hr { margin: 26px 0; border: 0; border-top: 1px solid var(--shop-line); }
 .journal-back-link { display: inline-block; margin-top: 18px; }
 
