@@ -67,6 +67,8 @@ const orderSchema = new mongoose.Schema({
     enum: ["Placed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"],
     default: "Placed",
   },
+  cancelReason: { type: String, default: "" },
+  cancelledAt: { type: Date, default: null },
   statusHistory: { type: [statusEventSchema], default: [] },
   orderRequests: { type: [orderRequestSchema], default: [] },
   requestedItemIndexes: { type: [Number], default: [] },

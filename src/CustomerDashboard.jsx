@@ -179,6 +179,72 @@ const REQUEST_REASONS = {
   exchange: ["Changed my mind", "Need another variant", "Product unsuitable", "Other"],
 };
 
+function OrderCancellation({ order, onOrderUpdated }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState(false);
+  const canCancel = order._id && ["Placed", "Packed"].includes(order.status);
+
+  async function confirmCancellation(event) {
+    event.preventDefault();
+    setError("");
+    setSubmitting(true);
+    try {
+      const response = await fetch(`/api/orders/${order._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not cancel your order.");
+      onOrderUpdated(result.item);
+      setIsOpen(false);
+      setSuccess(true);
+    } catch (requestError) {
+      setError(requestError.message || "Could not cancel your order.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <>
+      {canCancel && (
+        <button className="account-button account-button-danger account-cancel-order-button" type="button" onClick={() => { setReason(""); setError(""); setIsOpen(true); }}>
+          Cancel order
+        </button>
+      )}
+      {success && <p className="account-cancellation-success" role="status">Your order has been cancelled.</p>}
+      {isOpen && (
+        <div className="account-request-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !submitting && setIsOpen(false)}>
+          <section className="account-request-modal" role="dialog" aria-modal="true" aria-labelledby={`account-cancel-heading-${order._id}`}>
+            <div className="account-request-modal-heading">
+              <div><span className="account-eyebrow">ORDER #{order.orderId}</span><h2 id={`account-cancel-heading-${order._id}`}>Cancel order</h2></div>
+              <button type="button" className="account-request-close" onClick={() => setIsOpen(false)} aria-label="Close" disabled={submitting}>×</button>
+            </div>
+            <form onSubmit={confirmCancellation} className="account-request-form">
+              <label className="account-field">
+                <span>Reason</span>
+                <select value={reason} onChange={(event) => setReason(event.target.value)} required>
+                  <option value="">Choose a reason</option>
+                  {REQUEST_REASONS.cancel.map((option) => <option key={option}>{option}</option>)}
+                </select>
+              </label>
+              {error && <p className="account-request-error" role="alert">{error}</p>}
+              <div className="account-request-modal-actions">
+                <button type="button" className="account-button account-button-ghost" onClick={() => setIsOpen(false)} disabled={submitting}>Keep order</button>
+                <button type="submit" className="account-button account-button-danger" disabled={submitting}>{submitting ? "Cancelling…" : "Confirm cancellation"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
 function RequestTimeline({ request }) {
   if (request.type === "cancel") return null;
   const steps = request.type === "return"
@@ -217,8 +283,6 @@ function OrderActions({ order, onOrderUpdated }) {
   const returnWindowOpen = Number.isFinite(deliveredAt)
     && Date.now() - deliveredAt <= 7 * 24 * 60 * 60 * 1000
     && Date.now() >= deliveredAt;
-  const actionType = ["Placed", "Packed"].includes(status) ? "cancel"
-    : status === "Delivered" && returnWindowOpen ? "return" : "";
   const canExchange = status === "Delivered" && returnWindowOpen;
   const requestedIndexes = new Set([
     ...(order.requestedItemIndexes || []),
@@ -316,7 +380,7 @@ function OrderActions({ order, onOrderUpdated }) {
     }
   }
 
-  const visibleActions = Boolean(order._id && (actionType || canExchange));
+  const visibleActions = Boolean(order._id && canExchange);
   return (
     <>
       <div className="account-order-items">
@@ -350,7 +414,6 @@ function OrderActions({ order, onOrderUpdated }) {
             </button>
           </div>
           <div className="account-order-action-buttons">
-            {actionType === "cancel" && <button className="account-button account-button-danger" type="button" disabled={!selectedEligible.length} onClick={() => openRequest("cancel")}>Cancel order</button>}
             {status === "Delivered" && returnWindowOpen && (
               <>
                 <button className="account-button" type="button" disabled={!selectedEligible.length} onClick={() => openRequest("return")}>Return</button>
@@ -797,13 +860,29 @@ export default function CustomerDashboard() {
                           ? shipping
                           : { ...shipping, lat: savedLocation?.lat, lng: savedLocation?.lng };
                         const payment = order.payment?.label || order.payment?.method || "Not specified";
+                        const cancellationEvent = [...(order.statusHistory || [])].reverse().find((event) => event.status === "Cancelled");
+                        const cancelledAt = order.cancelledAt || cancellationEvent?.at || order.updatedAt || order.createdAt;
+                        const refundMessage = String(order.payment?.method || "").toLowerCase() === "cod"
+                          ? "No payment to refund"
+                          : "Refund in 5-7 days";
                         return (
                           <article className="account-card account-order" key={order.orderId}>
                             <div className="account-order-heading">
                               <div><span className="account-eyebrow">ORDER ID</span><h2>#{order.orderId}</h2><span>Placed {formatDate(order.createdAt)}</span></div>
-                              <div className="account-order-price"><span className={`account-status status-${orderBadge(order).toLowerCase().replace(/\s+/g, "-")}`}>{orderBadge(order)}</span><strong>{money(orderTotal(order))}</strong></div>
+                              <div className="account-order-price">
+                                <div className="account-order-status-actions">
+                                  <span className={`account-status status-${orderBadge(order).toLowerCase().replace(/\s+/g, "-")}`}>{orderBadge(order)}</span>
+                                  <OrderCancellation order={order} onOrderUpdated={updateOrder} />
+                                </div>
+                                <strong>{money(orderTotal(order))}</strong>
+                              </div>
                             </div>
-                            <div id={`order-tracking-${order._id}`}><OrderTimeline status={status} /></div>
+                            {status === "Cancelled" ? (
+                              <div className="account-cancellation-details">
+                                <p>Order cancelled on {formatDate(cancelledAt)}</p>
+                                <p>{refundMessage}</p>
+                              </div>
+                            ) : <div id={`order-tracking-${order._id}`}><OrderTimeline status={status} /></div>}
                             <OrderActions order={order} onOrderUpdated={updateOrder} />
                             <OrderRequestDetails order={order} />
                             <div className="account-order-bottom">
@@ -963,7 +1042,7 @@ function AccountStyles() {
       .account-recent-total { justify-items: end; }
       .account-status { display: inline-flex; align-items: center; width: fit-content; padding: 4px 9px; border-radius: 999px; background: #f2ebff; color: #5b21b6; font-size: 12px; font-weight: 700; white-space: nowrap; }
       .status-delivered { color: #17653c; background: #e8f7ed; }
-      .status-cancelled { color: #a32626; background: #fff0f0; }
+      .status-cancelled { color: #8f2d2d; background: #f1eeee; }
       .status-shipped, .status-out-for-delivery { color: #8a4c00; background: #fff4df; }
       .account-default-address { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
       .account-address-details { min-width: 0; display: grid; justify-items: start; gap: 6px; }
@@ -987,6 +1066,11 @@ function AccountStyles() {
       .account-order-heading > div:first-child { min-width: 0; display: grid; justify-items: start; gap: 4px; }
       .account-order-price { display: grid; align-content: start; justify-items: end; gap: 8px; }
       .account-order-price strong { font-size: 18px; }
+      .account-order-status-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+      .account-cancel-order-button { min-height: 34px; padding: 6px 10px; font-size: 12px; }
+      .account-cancellation-success { flex-basis: 100%; margin: 0; color: #17653c; font-size: 12px; font-weight: 700; text-align: right; }
+      .account-cancellation-details { display: grid; gap: 5px; padding: 12px 14px; border-radius: 9px; background: #f7f5f5; color: #5f2930; }
+      .account-cancellation-details p { margin: 0; font-size: 13px; font-weight: 700; }
       .account-timeline { display: flex; justify-content: space-between; gap: 7px; list-style: none; padding: 0; margin: 0; }
       .account-timeline li { position: relative; z-index: 0; display: grid; justify-items: center; gap: 7px; flex: 1; color: #8b8495; font-size: 11px; text-align: center; }
       .account-timeline li:not(:last-child)::after { content: ""; height: 2px; background: #e5dfed; position: absolute; z-index: -1; top: 13px; left: calc(50% + 15px); right: calc(-50% + 15px); }

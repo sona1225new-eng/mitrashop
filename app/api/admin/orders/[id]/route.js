@@ -44,8 +44,13 @@ export async function PATCH(request, context) {
       return Response.json({ error: "Invalid status transition." }, { status: 409 });
     }
     if (order.status !== parsed.data.status) {
+      const changedAt = new Date();
       order.status = parsed.data.status;
-      order.statusHistory.push({ status: parsed.data.status, note: parsed.data.note });
+      order.statusHistory.push({ status: parsed.data.status, at: changedAt, note: parsed.data.note });
+      if (cancelled) {
+        order.cancelReason = parsed.data.note;
+        order.cancelledAt = changedAt;
+      }
       await order.save();
     }
     return Response.json({ item: order });
