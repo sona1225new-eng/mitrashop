@@ -30,6 +30,20 @@ async function api(path, options = {}) {
   return result;
 }
 
+async function uploadImageToCloudinary(file) {
+  const signature = await api("/api/admin/upload-signature", { method: "POST" });
+  const payload = new FormData();
+  payload.append("file", file);
+  payload.append("api_key", signature.apiKey);
+  payload.append("timestamp", String(signature.timestamp));
+  payload.append("folder", signature.folder);
+  payload.append("signature", signature.signature);
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${signature.cloudName}/image/upload`, { method: "POST", body: payload });
+  const result = await response.json();
+  if (!response.ok || !result.secure_url) throw new Error(result.error?.message || "Image upload failed.");
+  return result.secure_url;
+}
+
 function Toast({ toast, dismiss }) {
   if (!toast) return null;
   return <div className={`admin-toast admin-toast--${toast.type}`} role="status">{toast.message}<button type="button" aria-label="Dismiss message" onClick={dismiss}>×</button></div>;
@@ -273,17 +287,8 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
     setBusy(true);
     setError("");
     try {
-      const signature = await api("/api/admin/upload-signature", { method: "POST" });
-      const payload = new FormData();
-      payload.append("file", file);
-      payload.append("api_key", signature.apiKey);
-      payload.append("timestamp", String(signature.timestamp));
-      payload.append("folder", signature.folder);
-      payload.append("signature", signature.signature);
-      const response = await fetch(`https://api.cloudinary.com/v1_1/${signature.cloudName}/image/upload`, { method: "POST", body: payload });
-      const result = await response.json();
-      if (!response.ok || !result.secure_url) throw new Error(result.error?.message || "Image upload failed.");
-      update("images", [...form.images, result.secure_url]);
+      const imageUrl = await uploadImageToCloudinary(file);
+      update("images", [...form.images, imageUrl]);
       notify("Image uploaded.", "success");
     } catch (err) {
       setError(err.message);
@@ -383,30 +388,58 @@ function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
   );
 }
 
-const editorToolbar = [
+const articleLanguages = ["javascript", "typescript", "python", "html", "css", "bash", "json", "sql", "java", "c", "cpp", "csharp", "go", "rust", "php", "text"];
+const formatOptions = [
+  ["<p>", "Paragraph"],
+  ["<h1>", "Heading 1"],
+  ["<h2>", "Heading 2"],
+  ["<h3>", "Heading 3"],
+  ["<h4>", "Heading 4"],
+  ["<h5>", "Heading 5"],
+  ["<h6>", "Heading 6"],
+];
+const inlineToolbar = [
   ["bold", "Bold", "B"],
   ["italic", "Italic", "I"],
-  ["formatBlock", "Heading 2", "H2", "<h2>"],
-  ["formatBlock", "Heading 3", "H3", "<h3>"],
+  ["underline", "Underline", "U"],
+  ["strikeThrough", "Strikethrough", "S"],
   ["insertUnorderedList", "Bulleted list", "• List"],
   ["insertOrderedList", "Numbered list", "1. List"],
-  ["formatBlock", "Quote", "“ Quote", "<blockquote>"],
-  ["inlineCode", "Inline code", "</>"],
+  ["justifyLeft", "Align left", "⇤"],
+  ["justifyCenter", "Align center", "↔"],
+  ["justifyRight", "Align right", "⇥"],
+  ["formatBlock", "Block quote", "“ Quote", "<blockquote>"],
 ];
 
 function RichTextEditor({ initialContent, onChange }) {
   const editorRef = useRef(null);
+  const fileInputRef = useRef(null);
   const savedRange = useRef(null);
-  const [codeWidgetOpen, setCodeWidgetOpen] = useState(false);
+  const [activeWidget, setActiveWidget] = useState("");
   const [codeLanguage, setCodeLanguage] = useState("javascript");
   const [codeSnippet, setCodeSnippet] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [imageAlt, setImageAlt] = useState("");
+  const [tableRows, setTableRows] = useState(3);
+  const [tableColumns, setTableColumns] = useState(3);
+  const [tableHeader, setTableHeader] = useState(true);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [editorError, setEditorError] = useState("");
+  const [characterCount, setCharacterCount] = useState(0);
 
   useEffect(() => {
-    if (editorRef.current) editorRef.current.innerHTML = initialContent || "";
+    if (!editorRef.current) return;
+    editorRef.current.innerHTML = initialContent || "";
+    setCharacterCount(editorRef.current.innerText.length);
   }, []);
 
   function rememberSelection(event) {
     event.preventDefault();
+    saveCurrentSelection();
+  }
+
+  function saveCurrentSelection() {
     const selection = window.getSelection();
     if (selection?.rangeCount && editorRef.current?.contains(selection.anchorNode)) {
       savedRange.current = selection.getRangeAt(0).cloneRange();
@@ -415,15 +448,31 @@ function RichTextEditor({ initialContent, onChange }) {
 
   function restoreSelection() {
     const selection = window.getSelection();
-    if (!selection || !savedRange.current) return false;
-    editorRef.current?.focus();
+    const editor = editorRef.current;
+    if (!selection || !editor) return false;
+    editor.focus();
     selection.removeAllRanges();
-    selection.addRange(savedRange.current);
+    if (savedRange.current && editor.contains(savedRange.current.startContainer)) {
+      selection.addRange(savedRange.current);
+      return true;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    selection.addRange(range);
+    savedRange.current = range.cloneRange();
     return true;
   }
 
+  function publishEditorChange() {
+    if (!editorRef.current) return;
+    setCharacterCount(editorRef.current.innerText.length);
+    onChange(editorRef.current.innerHTML || "");
+    saveCurrentSelection();
+  }
+
   function runCommand(command, value) {
-    restoreSelection();
+    if (!restoreSelection()) return;
     if (command === "inlineCode") {
       const selection = window.getSelection();
       const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
@@ -441,58 +490,205 @@ function RichTextEditor({ initialContent, onChange }) {
     } else {
       document.execCommand(command, false, value);
     }
-    onChange(editorRef.current?.innerHTML || "");
+    publishEditorChange();
     editorRef.current?.focus();
   }
 
-  function insertCodeBlock() {
+  function insertHtml(html) {
+    if (!restoreSelection()) return;
+    document.execCommand("insertHTML", false, html);
+    publishEditorChange();
+    editorRef.current?.focus();
+  }
+
+  function openWidget(name) {
+    saveCurrentSelection();
+    setEditorError("");
+    setActiveWidget((current) => current === name ? "" : name);
+  }
+
+  function insertCodeBlock(event) {
+    event.preventDefault();
     if (!codeSnippet.trim()) return;
-    restoreSelection();
-    const selection = window.getSelection();
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    if (!range) return;
-    const pre = document.createElement("pre");
     const code = document.createElement("code");
     code.className = `language-${codeLanguage}`;
     code.textContent = codeSnippet;
+    const pre = document.createElement("pre");
     pre.append(code);
-    range.deleteContents();
-    range.insertNode(pre);
-    const paragraph = document.createElement("p");
-    paragraph.append(document.createElement("br"));
-    pre.after(paragraph);
-    range.setStart(paragraph, 0);
-    range.collapse(true);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    savedRange.current = range.cloneRange();
+    insertHtml(`${pre.outerHTML}<p><br></p>`);
     setCodeSnippet("");
-    setCodeWidgetOpen(false);
-    onChange(editorRef.current?.innerHTML || "");
-    editorRef.current?.focus();
+    setActiveWidget("");
+  }
+
+  function applyLink(event) {
+    event.preventDefault();
+    const value = linkUrl.trim();
+    if (!value) return;
+    let parsed;
+    try {
+      parsed = new URL(value, window.location.href);
+    } catch {
+      setEditorError("Enter a valid link address.");
+      return;
+    }
+    if (!["http:", "https:", "mailto:"].includes(parsed.protocol)) {
+      setEditorError("Links must use http, https, or mailto.");
+      return;
+    }
+    if (!restoreSelection()) return;
+    const selection = window.getSelection();
+    if (selection?.isCollapsed) {
+      const anchor = document.createElement("a");
+      anchor.href = value;
+      anchor.textContent = value;
+      insertHtml(anchor.outerHTML);
+    } else {
+      document.execCommand("createLink", false, value);
+      publishEditorChange();
+    }
+    setLinkUrl("");
+    setActiveWidget("");
+    setEditorError("");
+  }
+
+  function insertImage(source, alt) {
+    const image = document.createElement("img");
+    image.src = source;
+    image.alt = alt;
+    insertHtml(`${image.outerHTML}<p><br></p>`);
+  }
+
+  function applyImageUrl(event) {
+    event.preventDefault();
+    let parsed;
+    try {
+      parsed = new URL(imageUrl.trim());
+    } catch {
+      setEditorError("Enter a valid image URL.");
+      return;
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      setEditorError("Image URLs must use http or https.");
+      return;
+    }
+    insertImage(parsed.href, imageAlt.trim());
+    setImageUrl("");
+    setImageAlt("");
+    setActiveWidget("");
+    setEditorError("");
+  }
+
+  async function uploadInlineImage(event) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setEditorError("Choose an image file.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setEditorError("Images must be 10 MB or smaller.");
+      return;
+    }
+    setUploadingImage(true);
+    setEditorError("");
+    try {
+      const source = await uploadImageToCloudinary(file);
+      insertImage(source, file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "));
+    } catch (error) {
+      setEditorError(error.message);
+    } finally {
+      setUploadingImage(false);
+      editorRef.current?.focus();
+    }
+  }
+
+  function insertTable(event) {
+    event.preventDefault();
+    const table = document.createElement("table");
+    if (tableHeader) {
+      const head = table.createTHead();
+      const row = head.insertRow();
+      for (let column = 0; column < tableColumns; column += 1) {
+        const cell = document.createElement("th");
+        cell.textContent = "Heading";
+        row.append(cell);
+      }
+    }
+    const body = table.createTBody();
+    const bodyRows = Math.max(0, tableRows - (tableHeader ? 1 : 0));
+    for (let rowIndex = 0; rowIndex < bodyRows; rowIndex += 1) {
+      const row = body.insertRow();
+      for (let column = 0; column < tableColumns; column += 1) row.insertCell().textContent = "Cell";
+    }
+    insertHtml(`${table.outerHTML}<p><br></p>`);
+    setActiveWidget("");
+  }
+
+  function handleEditorInput(event) {
+    setCharacterCount(event.currentTarget.innerText.length);
+    onChange(event.currentTarget.innerHTML);
   }
 
   return (
     <div className="article-rich-editor">
       <div className="article-editor-toolbar" role="toolbar" aria-label="Article formatting">
-        {editorToolbar.map(([command, label, text, value], index) => (
-          <button key={`${command}-${index}`} type="button" title={label} aria-label={label} onMouseDown={rememberSelection} onClick={() => runCommand(command, value)}>
+        <label className="article-editor-format">
+          <select aria-label="Block format" defaultValue="<p>" onMouseDown={saveCurrentSelection} onChange={(event) => runCommand("formatBlock", event.target.value)}>
+            {formatOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <span className="article-editor-toolbar__divider" aria-hidden="true" />
+        {inlineToolbar.map(([command, label, text, value]) => (
+          <button key={command} type="button" title={label} aria-label={label} onMouseDown={rememberSelection} onClick={() => runCommand(command, value)}>
             {text}
           </button>
         ))}
-        <button type="button" className={codeWidgetOpen ? "is-selected" : ""} aria-expanded={codeWidgetOpen} onMouseDown={rememberSelection} onClick={() => setCodeWidgetOpen((open) => !open)}>＋ Code block</button>
+        <button type="button" title="Insert or edit link" onMouseDown={rememberSelection} onClick={() => openWidget("link")}>↗ Link</button>
+        <button type="button" title="Insert image from your device" disabled={uploadingImage} onMouseDown={rememberSelection} onClick={() => fileInputRef.current?.click()}>{uploadingImage ? "Uploading…" : "▧ Image"}</button>
+        <input ref={fileInputRef} className="article-editor-file-input" type="file" accept="image/*" aria-label="Choose image to upload" onChange={uploadInlineImage} />
+        <button type="button" className={activeWidget === "image" ? "is-selected" : ""} title="Insert image from URL" onMouseDown={rememberSelection} onClick={() => openWidget("image")}>Image URL</button>
+        <button type="button" className={activeWidget === "table" ? "is-selected" : ""} title="Create a table" onMouseDown={rememberSelection} onClick={() => openWidget("table")}>▦ Table</button>
+        <button type="button" title="Insert horizontal line" onMouseDown={rememberSelection} onClick={() => runCommand("insertHorizontalRule")}>― Line</button>
+        <button type="button" title="Undo" onMouseDown={rememberSelection} onClick={() => runCommand("undo")}>↶</button>
+        <button type="button" title="Redo" onMouseDown={rememberSelection} onClick={() => runCommand("redo")}>↷</button>
+        <button type="button" className={activeWidget === "code" ? "is-selected" : ""} aria-expanded={activeWidget === "code"} onMouseDown={rememberSelection} onClick={() => openWidget("code")}>＋ Code block</button>
+        <button type="button" title="Inline code" onMouseDown={rememberSelection} onClick={() => runCommand("inlineCode")}>{"</>"}</button>
       </div>
-      {codeWidgetOpen && (
-        <div className="article-code-widget">
+      {activeWidget === "code" && (
+        <div className="article-insert-widget">
           <label className="admin-field">Language
             <select value={codeLanguage} onChange={(event) => setCodeLanguage(event.target.value)}>
-              {["javascript", "typescript", "python", "html", "css", "bash", "json", "sql", "text"].map((language) => <option key={language} value={language}>{language}</option>)}
+              {articleLanguages.map((language) => <option key={language} value={language}>{language}</option>)}
             </select>
           </label>
           <label className="admin-field">Code snippet<textarea rows="5" value={codeSnippet} onChange={(event) => setCodeSnippet(event.target.value)} placeholder={"function hello() {\n  console.log('Hello, world!');\n}"} /></label>
           <button type="button" className="admin-button admin-button--primary" disabled={!codeSnippet.trim()} onClick={insertCodeBlock}>Insert code block</button>
         </div>
       )}
+      {activeWidget === "link" && (
+        <div className="article-insert-widget article-insert-widget--inline">
+          <label className="admin-field">Link address<input type="url" value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyLink(event); }} placeholder="https://example.com" required /></label>
+          <button type="button" className="admin-button admin-button--primary" onClick={applyLink}>Apply link</button>
+          <button type="button" className="admin-button admin-button--secondary" onMouseDown={rememberSelection} onClick={() => { runCommand("unlink"); setActiveWidget(""); }}>Remove link</button>
+        </div>
+      )}
+      {activeWidget === "image" && (
+        <div className="article-insert-widget article-insert-widget--inline">
+          <label className="admin-field">Image URL<input type="url" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyImageUrl(event); }} placeholder="https://…" required /></label>
+          <label className="admin-field">Alternative text<input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyImageUrl(event); }} placeholder="Describe the image" /></label>
+          <button type="button" className="admin-button admin-button--primary" onClick={applyImageUrl}>Insert image</button>
+        </div>
+      )}
+      {activeWidget === "table" && (
+        <div className="article-insert-widget article-insert-widget--inline">
+          <label className="admin-field">Rows<input type="number" min="1" max="20" value={tableRows} onChange={(event) => setTableRows(Math.min(20, Math.max(1, Number(event.target.value))))} onKeyDown={(event) => { if (event.key === "Enter") insertTable(event); }} /></label>
+          <label className="admin-field">Columns<input type="number" min="1" max="10" value={tableColumns} onChange={(event) => setTableColumns(Math.min(10, Math.max(1, Number(event.target.value))))} onKeyDown={(event) => { if (event.key === "Enter") insertTable(event); }} /></label>
+          <label className="article-editor-check"><input type="checkbox" checked={tableHeader} onChange={(event) => setTableHeader(event.target.checked)} /> First row is a header</label>
+          <button type="button" className="admin-button admin-button--primary" onClick={insertTable}>Insert table</button>
+        </div>
+      )}
+      {editorError && <p className="article-editor-error" role="alert">{editorError}</p>}
       <div
         ref={editorRef}
         className="article-rich-editor__canvas"
@@ -502,21 +698,17 @@ function RichTextEditor({ initialContent, onChange }) {
         aria-label="Article content"
         aria-multiline="true"
         data-placeholder="Start writing your article…"
-        onInput={(event) => onChange(event.currentTarget.innerHTML)}
-        onKeyUp={() => {
-          const selection = window.getSelection();
-          if (selection?.rangeCount && editorRef.current?.contains(selection.anchorNode)) savedRange.current = selection.getRangeAt(0).cloneRange();
-        }}
-        onMouseUp={() => {
-          const selection = window.getSelection();
-          if (selection?.rangeCount && editorRef.current?.contains(selection.anchorNode)) savedRange.current = selection.getRangeAt(0).cloneRange();
-        }}
+        onInput={handleEditorInput}
+        onKeyUp={saveCurrentSelection}
+        onMouseUp={saveCurrentSelection}
+        onBlur={saveCurrentSelection}
         onPaste={(event) => {
           event.preventDefault();
           document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+          publishEditorChange();
         }}
       />
-      <div className="article-editor-footer"><span>Formatting is preserved in the published article.</span><span>{editorRef.current?.innerText?.length || 0} characters</span></div>
+      <div className="article-editor-footer"><span>Formatting is preserved in the published article.</span><span>{characterCount} characters</span></div>
     </div>
   );
 }

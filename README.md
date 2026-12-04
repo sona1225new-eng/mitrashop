@@ -116,7 +116,7 @@ The former DPS school dashboard is not restored or used by these routes.
 | `/admin/login` | `app/admin/login/page.jsx` | Admin-only email/password sign-in with throttling. |
 
 Admin server APIs `/api/admin/*` require the admin JWT cookie; unauthenticated API requests return 401.
-`/admin/articles` mein blog ya tutorial draft/publish, edit, filter aur delete kar sakte hain. Published articles homepage journal/tutorial sections aur public `/blog` pages mein dikhte hain; drafts public API se expose nahi hote.
+`/admin/articles` mein blog ya tutorial draft/publish, edit, filter aur delete kar sakte hain. Article editor paragraph/headings, text styling, lists, alignment, links, tables, horizontal rules, inline/code blocks, image URL insertion aur signed Cloudinary image uploads support karta hai. Published article HTML server par sanitize hota hai aur homepage journal/tutorial sections aur public `/blog` pages mein render hota hai; drafts public API se expose nahi hote.
 
 ### Category routing aur fill-in
 
