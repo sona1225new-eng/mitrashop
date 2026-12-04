@@ -980,6 +980,48 @@
   margin-bottom: 11px;
 }
 
+.admin-order-requests {
+  margin-bottom: 11px;
+}
+
+.admin-order-request-list {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-order-request {
+  padding: 12px;
+  border: 1px solid var(--admin-line);
+  border-radius: 9px;
+  background: #fff;
+}
+
+.admin-order-request h4 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.admin-order-request-photos,
+.admin-order-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.admin-order-request-photos a {
+  color: #6526c7;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-order-request-actions .admin-button {
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 10px;
+}
+
 .admin-order-item,
 .admin-order-total {
   display: flex;

@@ -53,6 +53,24 @@ function orderStatus(order) {
   return "Placed";
 }
 
+function orderBadge(order) {
+  if (orderStatus(order) === "Cancelled") return "Cancelled";
+  const latestRequest = [...(order?.orderRequests || [])]
+    .sort((first, second) => new Date(second.createdAt || 0) - new Date(first.createdAt || 0))[0];
+  if (!latestRequest) return orderStatus(order);
+  if (latestRequest.type === "cancel") return "Cancelled";
+  if (latestRequest.type === "return") {
+    return latestRequest.status === "Requested" ? "Return requested"
+      : latestRequest.status === "Approved" ? "Return approved"
+        : latestRequest.status === "Rejected" ? "Return rejected"
+          : latestRequest.status === "Picked up" ? "Return picked up" : "Refunded";
+  }
+  return latestRequest.status === "Requested" ? "Exchange requested"
+    : latestRequest.status === "Approved" ? "Exchange approved"
+      : latestRequest.status === "Rejected" ? "Exchange rejected"
+        : latestRequest.status === "Picked up" ? "Exchange picked up" : "New item shipped";
+}
+
 function orderTotal(order) {
   return order?.pricing?.grandTotal ?? order?.total ?? 0;
 }
@@ -155,6 +173,288 @@ function OrderTimeline({ status }) {
   );
 }
 
+const REQUEST_REASONS = {
+  cancel: ["Ordered by mistake", "Found a better price", "Delivery too slow", "Other"],
+  return: ["Damaged", "Wrong item", "Not as described", "Not working", "Other"],
+  exchange: ["Changed my mind", "Need another variant", "Product unsuitable", "Other"],
+};
+
+function RequestTimeline({ request }) {
+  if (request.type === "cancel") return null;
+  const steps = request.type === "return"
+    ? ["Requested", "Approved", "Picked up", "Refunded"]
+    : ["Requested", "Approved", "Picked up", "New item shipped"];
+  const currentStep = steps.indexOf(request.status);
+  return (
+    <ol className={`account-request-timeline${request.status === "Rejected" ? " is-rejected" : ""}`}>
+      {steps.map((step, index) => (
+        <li className={index <= currentStep ? "is-complete" : ""} key={step}>
+          <span aria-hidden="true">{index < currentStep ? "✓" : index + 1}</span>{step}
+        </li>
+      ))}
+      {request.status === "Rejected" && <li className="is-rejected">Rejected</li>}
+    </ol>
+  );
+}
+
+function OrderActions({ order, onOrderUpdated }) {
+  const [selectedIndexes, setSelectedIndexes] = useState([]);
+  const [activeRequest, setActiveRequest] = useState("");
+  const [reason, setReason] = useState("");
+  const [comment, setComment] = useState("");
+  const [refundMethod, setRefundMethod] = useState("original");
+  const [exchangeOption, setExchangeOption] = useState("same-product");
+  const [requestedVariant, setRequestedVariant] = useState("");
+  const [photos, setPhotos] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+
+  const status = orderStatus(order);
+  const items = order.items || [];
+  const deliveredEvent = [...(order.statusHistory || [])].reverse().find((event) => event.status === "Delivered");
+  const deliveredAt = new Date(deliveredEvent?.at || order.updatedAt || order.createdAt).getTime();
+  const returnWindowOpen = Number.isFinite(deliveredAt)
+    && Date.now() - deliveredAt <= 7 * 24 * 60 * 60 * 1000
+    && Date.now() >= deliveredAt;
+  const actionType = ["Placed", "Packed"].includes(status) ? "cancel"
+    : status === "Delivered" && returnWindowOpen ? "return" : "";
+  const canExchange = status === "Delivered" && returnWindowOpen;
+  const requestedIndexes = new Set([
+    ...(order.requestedItemIndexes || []),
+    ...(order.orderRequests || []).flatMap((request) => (request.items || []).map((item) => item.index)),
+  ]);
+  const eligibleIndexes = items.map((_, index) => index).filter((index) => !requestedIndexes.has(index));
+  const selectedEligible = selectedIndexes.filter((index) => eligibleIndexes.includes(index));
+
+  function toggleItem(index) {
+    setSelectedIndexes((current) => current.includes(index)
+      ? current.filter((value) => value !== index)
+      : [...current, index].sort((first, second) => first - second));
+  }
+
+  function openRequest(type) {
+    setActiveRequest(type);
+    setReason("");
+    setComment("");
+    setPhotos([]);
+    setRefundMethod("original");
+    setExchangeOption("same-product");
+    setRequestedVariant("");
+    setError("");
+  }
+
+  async function uploadPhotoFiles(event) {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (photos.length + files.length > 3) {
+      setError("You can upload up to 3 photos.");
+      return;
+    }
+    if (files.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+      setError("Choose JPG, PNG, or WebP images up to 5 MB each.");
+      return;
+    }
+    setUploading(true);
+    setError("");
+    try {
+      const uploaded = [];
+      for (const file of files) {
+        const payload = new FormData();
+        payload.append("photo", file);
+        payload.append("orderId", order._id);
+        const uploadResponse = await fetch("/api/customer/order-request-photos", {
+          method: "POST",
+          body: payload,
+        });
+        const upload = await uploadResponse.json();
+        if (!uploadResponse.ok || !upload.photo) {
+          throw new Error(upload.error || "Photo upload failed.");
+        }
+        uploaded.push(upload.photo);
+      }
+      setPhotos((current) => [...current, ...uploaded]);
+    } catch (uploadError) {
+      setError(uploadError.message || "Photo upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function submitRequest(event) {
+    event.preventDefault();
+    setError("");
+    if (!selectedEligible.length) {
+      setError("Select at least one item.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const response = await fetch(`/api/orders/${order._id}/requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: activeRequest,
+          itemIndexes: selectedEligible,
+          reason,
+          comment,
+          photos,
+          refundMethod,
+          exchangeOption,
+          requestedVariant,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not submit your request.");
+      onOrderUpdated(result.item);
+      setSelectedIndexes([]);
+      setActiveRequest("");
+    } catch (requestError) {
+      setError(requestError.message || "Could not submit your request.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const visibleActions = Boolean(order._id && (actionType || canExchange));
+  return (
+    <>
+      <div className="account-order-items">
+        {items.map((item, index) => (
+          <div className={`account-order-item${visibleActions ? " is-selectable" : ""}`} key={`${item.id || item.name}-${index}`}>
+            {visibleActions && (
+              <input
+                type="checkbox"
+                aria-label={`Select ${item.name || "item"} for order action`}
+                checked={selectedIndexes.includes(index)}
+                disabled={!eligibleIndexes.includes(index)}
+                onChange={() => toggleItem(index)}
+              />
+            )}
+            {item.image ? <img src={imageUrl(item.image)} alt={item.name || "Order item"} /> : <span className="account-product-placeholder" aria-hidden="true">MS</span>}
+            <span className="account-item-name">{item.name || "Item"}{!eligibleIndexes.includes(index) && <small className="account-item-requested">Request already submitted</small>}</span>
+            <span>Qty {item.quantity || 1}</span>
+            <strong>{money(item.total ?? (item.price || 0) * (item.quantity || 1))}</strong>
+          </div>
+        ))}
+      </div>
+      {visibleActions && (
+        <section className="account-order-request-tools" aria-label="Order actions">
+          <div className="account-order-request-heading">
+            <strong>Select item(s) for an order action</strong>
+            <button type="button" className="account-text-link" onClick={() => {
+              const next = selectedEligible.length === eligibleIndexes.length ? [] : eligibleIndexes;
+              setSelectedIndexes(next);
+            }} disabled={!eligibleIndexes.length}>
+              {eligibleIndexes.length && selectedEligible.length === eligibleIndexes.length ? "Clear selection" : "Select all"}
+            </button>
+          </div>
+          <div className="account-order-action-buttons">
+            {actionType === "cancel" && <button className="account-button account-button-danger" type="button" disabled={!selectedEligible.length} onClick={() => openRequest("cancel")}>Cancel order</button>}
+            {status === "Delivered" && returnWindowOpen && (
+              <>
+                <button className="account-button" type="button" disabled={!selectedEligible.length} onClick={() => openRequest("return")}>Return</button>
+                <button className="account-button account-button-secondary" type="button" disabled={!selectedEligible.length} onClick={() => openRequest("exchange")}>Exchange</button>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+      {order._id && ["Shipped", "Out for delivery"].includes(status) && <a className="account-button account-button-secondary account-track-order" href={`#order-tracking-${order._id}`}>Track order</a>}
+      {order._id && status === "Delivered" && !returnWindowOpen && (
+        <div className="account-order-request-tools">
+          <div className="account-order-action-buttons">
+            <button className="account-button" type="button" disabled>Return</button>
+            <button className="account-button account-button-secondary" type="button" disabled>Exchange</button>
+          </div>
+          <p className="account-window-closed" role="status">Return window closed</p>
+        </div>
+      )}
+      {activeRequest && (
+        <div className="account-request-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !submitting && setActiveRequest("")}>
+          <section className="account-request-modal" role="dialog" aria-modal="true" aria-labelledby="account-request-heading">
+            <div className="account-request-modal-heading">
+              <div><span className="account-eyebrow">ORDER #{order.orderId}</span><h2 id="account-request-heading">{activeRequest === "cancel" ? "Cancel order" : activeRequest === "return" ? "Request a return" : "Request an exchange"}</h2></div>
+              <button type="button" className="account-request-close" onClick={() => setActiveRequest("")} aria-label="Close" disabled={submitting}>×</button>
+            </div>
+            <form onSubmit={submitRequest} className="account-request-form">
+              <fieldset className="account-request-items-field">
+                <legend>Select item(s)</legend>
+                {items.map((item, index) => (
+                  <label className="account-request-item" key={`${item.id || item.name}-${index}`}>
+                    <input type="checkbox" checked={selectedIndexes.includes(index)} disabled={!eligibleIndexes.includes(index)} onChange={() => toggleItem(index)} />
+                    <span>{item.name || "Item"} · Qty {item.quantity || 1}</span>
+                    {!eligibleIndexes.includes(index) && <small>Request already submitted</small>}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="account-field">
+                <span>Reason</span>
+                <select value={reason} onChange={(event) => setReason(event.target.value)} required>
+                  <option value="">Choose a reason</option>
+                  {REQUEST_REASONS[activeRequest].map((option) => <option key={option}>{option}</option>)}
+                </select>
+              </label>
+              {activeRequest === "return" && (
+                <>
+                  <label className="account-field"><span>Refund method</span><select value={refundMethod} onChange={(event) => setRefundMethod(event.target.value)}><option value="original">Original payment</option><option value="store-credit">Store credit</option></select></label>
+                  <label className="account-field"><span>Comment (optional)</span><textarea rows={3} maxLength={1000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>
+                  <label className="account-field"><span>Photos (up to 3)</span><input type="file" accept="image/*" multiple disabled={uploading || photos.length >= 3} onChange={uploadPhotoFiles} /></label>
+                  {photos.length > 0 && <ul className="account-request-photos">{photos.map((photo, index) => <li key={photo}><a href={photo} target="_blank" rel="noreferrer">Photo {index + 1}</a><button type="button" onClick={() => setPhotos((current) => current.filter((value) => value !== photo))}>Remove</button></li>)}</ul>}
+                </>
+              )}
+              {activeRequest === "exchange" && (
+                <>
+                  <label className="account-field"><span>What would you like?</span><select value={exchangeOption} onChange={(event) => setExchangeOption(event.target.value)}><option value="same-product">Same product</option><option value="different-variant">Different variant</option></select></label>
+                  {exchangeOption === "different-variant" && <label className="account-field"><span>Variant you need</span><input value={requestedVariant} onChange={(event) => setRequestedVariant(event.target.value)} maxLength={120} required /></label>}
+                  <label className="account-field"><span>Comment (optional)</span><textarea rows={3} maxLength={1000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>
+                </>
+              )}
+              {error && <p className="account-request-error" role="alert">{error}</p>}
+              <div className="account-request-modal-actions">
+                <button type="button" className="account-button account-button-ghost" onClick={() => setActiveRequest("")} disabled={submitting}>Back</button>
+                <button type="submit" className="account-button" disabled={submitting || uploading}>{uploading ? "Uploading photos…" : submitting ? "Submitting…" : activeRequest === "cancel" ? "Confirm cancellation" : activeRequest === "return" ? "Submit return request" : "Submit exchange request"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
+function OrderRequestDetails({ order }) {
+  if (!order.orderRequests?.length) return null;
+  return (
+    <section className="account-order-requests" aria-label="Order requests">
+      {order.orderRequests.map((request) => {
+        const status = request.type === "cancel" ? "Cancelled"
+          : request.type === "return" && request.status === "Requested" ? "Return requested"
+            : request.type === "exchange" && request.status === "Requested" ? "Exchange requested"
+              : request.status;
+        const refundMessage = request.type !== "cancel" ? ""
+          : String(order.payment?.method || "").toLowerCase() === "cod" ? "No payment to refund" : "Refund in 5-7 days";
+        return (
+          <article className="account-order-request" key={request._id || `${request.type}-${request.createdAt}`}>
+            <div className="account-order-request-heading">
+              <strong>{request.type === "cancel" ? "Cancellation" : request.type === "return" ? "Return" : "Exchange"} request</strong>
+              <span className={`account-status status-${status.toLowerCase().replace(/\s+/g, "-")}`}>{status}</span>
+            </div>
+            <p><strong>Items:</strong> {(request.items || []).map((item) => item.name).join(", ")}</p>
+            <p><strong>Reason:</strong> {request.reason}</p>
+            {request.comment && <p><strong>Comment:</strong> {request.comment}</p>}
+            {request.refundMethod && <p><strong>Refund method:</strong> {request.refundMethod === "original" ? "Original payment" : "Store credit"}</p>}
+            {request.exchangeOption && <p><strong>Exchange:</strong> {request.exchangeOption === "same-product" ? "Same product" : `Different variant${request.requestedVariant ? ` — ${request.requestedVariant}` : ""}`}</p>}
+            {refundMessage && <p className="account-request-resolution">{refundMessage}</p>}
+            {request.photos?.length > 0 && <div className="account-request-photo-links">{request.photos.map((photo, index) => <a href={photo} target="_blank" rel="noreferrer" key={photo}>Photo {index + 1}</a>)}</div>}
+            <RequestTimeline request={request} />
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 export default function CustomerDashboard() {
   const router = useRouter();
   const {
@@ -245,6 +545,15 @@ export default function CustomerDashboard() {
     const normalize = (value) => String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
     return ["address", "landmark", "city", "state", "pincode"]
       .every((key) => normalize(first[key]) === normalize(second[key]));
+  }
+
+  function updateOrder(updatedOrder) {
+    setDatabaseOrders((current) => {
+      const source = current || orders.filter((order) => !order.isDemo);
+      return source.some((order) => order._id === updatedOrder._id)
+        ? source.map((order) => order._id === updatedOrder._id ? updatedOrder : order)
+        : [updatedOrder, ...source];
+    });
   }
 
   function startAddressForm(address = null) {
@@ -451,7 +760,7 @@ export default function CustomerDashboard() {
                         {actualOrders.slice(0, 3).map((order) => (
                           <article className="account-recent-row" key={order.orderId}>
                             <div><strong>#{order.orderId}</strong><span>{formatDate(order.createdAt)} · {order.items?.length || 0} item(s)</span></div>
-                            <div className="account-recent-total"><span className={`account-status status-${orderStatus(order).toLowerCase().replace(/\s+/g, "-")}`}>{orderStatus(order)}</span><strong>{money(orderTotal(order))}</strong></div>
+                            <div className="account-recent-total"><span className={`account-status status-${orderBadge(order).toLowerCase().replace(/\s+/g, "-")}`}>{orderBadge(order)}</span><strong>{money(orderTotal(order))}</strong></div>
                           </article>
                         ))}
                       </div>
@@ -492,19 +801,11 @@ export default function CustomerDashboard() {
                           <article className="account-card account-order" key={order.orderId}>
                             <div className="account-order-heading">
                               <div><span className="account-eyebrow">ORDER ID</span><h2>#{order.orderId}</h2><span>Placed {formatDate(order.createdAt)}</span></div>
-                              <div className="account-order-price"><span className={`account-status status-${status.toLowerCase().replace(/\s+/g, "-")}`}>{status}</span><strong>{money(orderTotal(order))}</strong></div>
+                              <div className="account-order-price"><span className={`account-status status-${orderBadge(order).toLowerCase().replace(/\s+/g, "-")}`}>{orderBadge(order)}</span><strong>{money(orderTotal(order))}</strong></div>
                             </div>
-                            <OrderTimeline status={status} />
-                            <div className="account-order-items">
-                              {(order.items || []).map((item, index) => (
-                                <div className="account-order-item" key={`${item.id || item.name}-${index}`}>
-                                  {item.image ? <img src={imageUrl(item.image)} alt={item.name || "Order item"} /> : <span className="account-product-placeholder" aria-hidden="true">MS</span>}
-                                  <span className="account-item-name">{item.name || "Item"}</span>
-                                  <span>Qty {item.quantity || 1}</span>
-                                  <strong>{money(item.total ?? (item.price || 0) * (item.quantity || 1))}</strong>
-                                </div>
-                              ))}
-                            </div>
+                            <div id={`order-tracking-${order._id}`}><OrderTimeline status={status} /></div>
+                            <OrderActions order={order} onOrderUpdated={updateOrder} />
+                            <OrderRequestDetails order={order} />
                             <div className="account-order-bottom">
                               <div className="account-payment"><span>Payment method</span><strong>{payment}</strong></div>
                               <div className="account-delivery"><span>Delivery address</span><AddressDetails address={shippingWithLocation} /></div>
@@ -696,10 +997,50 @@ function AccountStyles() {
       .account-timeline .account-cancelled-step { flex: 0 0 auto; color: #a32626; font-weight: 700; }
       .account-order-items { display: grid; gap: 9px; }
       .account-order-item { display: grid; grid-template-columns: 45px minmax(0,1fr) auto auto; align-items: center; gap: 10px; min-width: 0; }
+      .account-order-item.is-selectable { grid-template-columns: 18px 45px minmax(0,1fr) auto auto; }
       .account-order-item img, .account-product-placeholder { width: 45px; height: 45px; border-radius: 7px; object-fit: cover; background: #f2ebff; }
       .account-product-placeholder { display: grid; place-items: center; color: #5b21b6; font-weight: 800; }
       .account-item-name { overflow-wrap: anywhere; }
+      .account-item-requested { display: block; margin-top: 3px; color: #746b81; font-size: 11px; }
       .account-order-item > span:not(.account-item-name) { color: #746b81; font-size: 13px; }
+      .account-order-item input[type="checkbox"], .account-request-item input[type="checkbox"] { width: 17px; height: 17px; accent-color: #6526c7; }
+      .account-order-request-tools { display: grid; gap: 12px; padding: 14px; border: 1px solid #e8e2f2; border-radius: 10px; background: #fcfaff; }
+      .account-order-request-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+      .account-order-request-heading > strong, .account-order-request-heading > span { color: #34284a; }
+      .account-order-action-buttons { display: flex; flex-wrap: wrap; gap: 9px; }
+      .account-order-action-buttons .account-button:not(.account-button-secondary):not(.account-button-danger), .account-request-modal .account-button:not(.account-button-secondary):not(.account-button-danger):not(.account-button-ghost) { background: #6526c7; border-color: #6526c7; }
+      .account-order-action-buttons .account-button-secondary { color: #6526c7; border-color: #6526c7; }
+      .account-order-action-buttons .account-button-danger { color: #a32626; }
+      .account-track-order { justify-self: start; color: #6526c7; border-color: #6526c7; }
+      .account-window-closed { margin: 0; color: #746b81; font-size: 13px; font-weight: 700; }
+      .account-order-requests { display: grid; gap: 10px; }
+      .account-order-request { display: grid; gap: 8px; padding: 13px 15px; border: 1px solid #e8e2f2; border-radius: 10px; background: #fcfaff; }
+      .account-order-request > p { margin: 0; color: #55496a; font-size: 13px; overflow-wrap: anywhere; }
+      .account-request-resolution { color: #6526c7 !important; font-weight: 700; }
+      .account-request-photo-links { display: flex; flex-wrap: wrap; gap: 12px; }
+      .account-request-photo-links a, .account-request-photos a { color: #6526c7; font-weight: 700; }
+      .account-request-timeline { display: flex; justify-content: space-between; gap: 8px; list-style: none; margin: 8px 0 0; padding: 0; }
+      .account-request-timeline li { display: grid; justify-items: center; gap: 5px; flex: 1; color: #81798d; font-size: 11px; text-align: center; }
+      .account-request-timeline li > span { display: grid; place-items: center; width: 23px; height: 23px; border: 1px solid #ded8e8; border-radius: 50%; color: #746b81; }
+      .account-request-timeline li.is-complete { color: #6526c7; font-weight: 700; }
+      .account-request-timeline li.is-complete > span { border-color: #6526c7; background: #6526c7; color: #fff; }
+      .account-request-timeline li.is-rejected { color: #a32626; font-weight: 700; }
+      .account-request-backdrop { position: fixed; inset: 0; z-index: 1200; display: flex; justify-content: center; align-items: center; padding: 20px; background: rgb(24 17 38 / 58%); }
+      .account-request-modal { width: min(560px, 100%); max-height: min(90vh, 850px); overflow-y: auto; padding: 24px; border-radius: 18px; background: #fff; box-shadow: 0 24px 80px rgb(21 12 35 / 28%); }
+      .account-request-modal-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 18px; }
+      .account-request-modal-heading h2 { margin: 5px 0 0; color: #211a31; font-size: 22px; }
+      .account-request-close { width: 36px; height: 36px; border: 1px solid #e8e2f2; border-radius: 50%; background: #fff; color: #514762; font-size: 24px; line-height: 1; cursor: pointer; }
+      .account-request-form { display: grid; gap: 15px; }
+      .account-request-form textarea { width: 100%; padding: 10px 11px; resize: vertical; border: 1px solid #dcd5e7; border-radius: 8px; color: #211a31; font: inherit; }
+      .account-request-items-field { display: grid; gap: 10px; margin: 0; padding: 12px; border: 1px solid #e8e2f2; border-radius: 9px; }
+      .account-request-items-field legend { padding: 0 5px; color: #514762; font-size: 13px; font-weight: 700; }
+      .account-request-item { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; color: #34284a; font-size: 13px; }
+      .account-request-item small { flex-basis: 100%; margin-left: 26px; color: #746b81; }
+      .account-request-photos { display: grid; gap: 7px; list-style: none; margin: -5px 0 0; padding: 0; }
+      .account-request-photos li { display: flex; justify-content: space-between; gap: 10px; }
+      .account-request-photos button { border: 0; background: none; color: #a32626; font: inherit; cursor: pointer; }
+      .account-request-error { margin: 0; color: #a32626; font-size: 13px; }
+      .account-request-modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; padding-top: 4px; }
       .account-order-bottom { display: grid; grid-template-columns: minmax(140px,.7fr) minmax(0,1.3fr); gap: 18px; border-top: 1px solid #eee9f5; padding-top: 16px; }
       .account-payment, .account-delivery { display: grid; align-content: start; justify-items: start; gap: 8px; min-width: 0; }
       .account-address-label, .account-default-badge { display: inline-flex; padding: 4px 9px; border-radius: 999px; background: #f2ebff; color: #5b21b6; font-size: 12px; font-weight: 700; }
@@ -755,9 +1096,14 @@ function AccountStyles() {
         .account-timeline li { font-size: 9px; }
         .account-timeline li:not(:last-child)::after { left: calc(50% + 13px); right: calc(-50% + 13px); }
         .account-order-item { grid-template-columns: 40px minmax(0,1fr) auto; gap: 8px; }
+        .account-order-item.is-selectable { grid-template-columns: 18px 40px minmax(0,1fr) auto; }
         .account-order-item img, .account-product-placeholder { width: 40px; height: 40px; }
         .account-order-item > span:not(.account-item-name) { grid-column: 2; }
+        .account-order-item.is-selectable > span:not(.account-item-name) { grid-column: 3; }
         .account-order-item > strong { grid-column: 3; grid-row: 1 / span 2; }
+        .account-order-item.is-selectable > strong { grid-column: 4; }
+        .account-request-backdrop { align-items: stretch; padding: 0; }
+        .account-request-modal { width: 100%; max-height: 100dvh; min-height: 100dvh; padding: 22px 18px; border-radius: 0; }
         .account-map { height: 170px; }
       }
       @media (max-width: 390px) {

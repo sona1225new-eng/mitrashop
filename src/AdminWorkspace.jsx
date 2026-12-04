@@ -1232,6 +1232,25 @@ function OrdersPage({ notify }) {
       setSelected(item); notify("Order status updated.", "success"); load();
     } catch (err) { notify(err.message, "error"); }
   }
+  async function changeRequestStatus(order, orderRequest, nextStatus) {
+    let note = `Status changed to ${nextStatus}`;
+    if (nextStatus === "Rejected") {
+      const reason = window.prompt("Rejection reason (optional):");
+      if (reason === null) return;
+      note = reason.trim();
+    }
+    try {
+      const { item } = await api(`/api/admin/orders/${order._id}/requests/${orderRequest._id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus, note }),
+      });
+      setSelected(item);
+      setItems((current) => current.map((entry) => entry._id === item._id ? item : entry));
+      notify(`Order request ${nextStatus.toLowerCase()}.`, "success");
+    } catch (err) {
+      notify(err.message, "error");
+    }
+  }
   return (
     <>
       <SectionHeading title="Orders" description="Review order details, delivery addresses, and fulfillment status." />
@@ -1249,12 +1268,12 @@ function OrdersPage({ notify }) {
         </tr>)} emptyText="Orders will appear here after customers check out." />}
         {!loading && <div className="admin-pagination"><span>{total} order{total === 1 ? "" : "s"} · Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
-      {selected && <OrderDetails order={selected} onClose={() => setSelected(null)} onStatusChange={changeStatus} />}
+      {selected && <OrderDetails order={selected} onClose={() => setSelected(null)} onStatusChange={changeStatus} onRequestStatusChange={changeRequestStatus} />}
     </>
   );
 }
 
-function OrderDetails({ order, onClose, onStatusChange }) {
+function OrderDetails({ order, onClose, onStatusChange, onRequestStatusChange }) {
   const address = order.deliveryAddress || {};
   const mapUrl = Number.isFinite(address.lat) && Number.isFinite(address.lng)
     ? `https://www.openstreetmap.org/?mlat=${address.lat}&mlon=${address.lng}#map=16/${address.lat}/${address.lng}`
@@ -1267,6 +1286,19 @@ function OrderDetails({ order, onClose, onStatusChange }) {
     ...(orderStatuses[currentIndex + 1] ? [orderStatuses[currentIndex + 1]] : []),
     "Cancelled",
   ];
+  const requestStatusOptions = {
+    return: {
+      Requested: ["Approved", "Rejected"],
+      Approved: ["Picked up"],
+      "Picked up": ["Refunded"],
+    },
+    exchange: {
+      Requested: ["Approved", "Rejected"],
+      Approved: ["Picked up"],
+      "Picked up": ["New item shipped"],
+    },
+    cancel: {},
+  };
   return (
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="admin-modal admin-modal--wide" role="dialog" aria-modal="true" aria-labelledby="admin-order-heading">
@@ -1276,6 +1308,36 @@ function OrderDetails({ order, onClose, onStatusChange }) {
           <section className="admin-detail-card"><h3>Delivery address</h3><strong>{address.fullName}</strong><p>{[address.address, address.landmark, address.city, address.state, address.pincode].filter(Boolean).join(", ")}</p><p>{address.mobile}</p><a className="admin-text-link" href={mapUrl} target="_blank" rel="noreferrer">View on map ↗</a></section>
         </div>
         <section className="admin-detail-card admin-order-items"><h3>Items</h3>{order.items?.map((item) => <div className="admin-order-item" key={item.id}><span>{item.name}<small>{item.quantity} × {money(item.price)}</small></span><strong>{money(item.total)}</strong></div>)}<div className="admin-order-total"><span>Total</span><strong>{money(order.total)}</strong></div><p className="admin-payment-note">Payment: {order.payment?.label} · {order.payment?.status}</p></section>
+        <section className="admin-detail-card admin-order-requests">
+          <div className="admin-panel__heading"><div><h3>Customer requests</h3><p>Cancellation, return, and exchange requests for this order.</p></div></div>
+          {order.orderRequests?.length ? <div className="admin-order-request-list">{order.orderRequests.map((orderRequest) => {
+            const allowed = requestStatusOptions[orderRequest.type]?.[orderRequest.status] || [];
+            return (
+              <article className="admin-order-request" key={orderRequest._id}>
+                <div className="admin-panel__heading">
+                  <div><h4>{orderRequest.type[0].toUpperCase() + orderRequest.type.slice(1)} request</h4><p>Created {dateText(orderRequest.createdAt)}</p></div>
+                  <StatusPill status={orderRequest.status} />
+                </div>
+                <p><strong>Items:</strong> {orderRequest.items?.map((item) => `${item.name} (Qty ${item.quantity})`).join(", ")}</p>
+                <p><strong>Reason:</strong> {orderRequest.reason}</p>
+                {orderRequest.comment && <p><strong>Comment:</strong> {orderRequest.comment}</p>}
+                {orderRequest.refundMethod && <p><strong>Refund method:</strong> {orderRequest.refundMethod === "original" ? "Original payment" : "Store credit"}</p>}
+                {orderRequest.exchangeOption && <p><strong>Exchange:</strong> {orderRequest.exchangeOption === "same-product" ? "Same product" : `Different variant${orderRequest.requestedVariant ? ` — ${orderRequest.requestedVariant}` : ""}`}</p>}
+                {orderRequest.photos?.length > 0 && <div className="admin-order-request-photos">{orderRequest.photos.map((photo, index) => <a href={photo} target="_blank" rel="noreferrer" key={photo}>Photo {index + 1}</a>)}</div>}
+                {orderRequest.history?.length > 0 && <ol className="admin-timeline">{orderRequest.history.map((event, index) => <li key={`${event.status}-${event.at}-${index}`}><i /><div><strong>{event.status}</strong><small>{dateText(event.at)}{event.note ? ` · ${event.note}` : ""}</small></div></li>)}</ol>}
+                <div className="admin-order-request-actions">
+                  {orderRequest.status === "Requested" && orderRequest.type !== "cancel" && <>
+                    <button className="admin-button" type="button" onClick={() => onRequestStatusChange(order, orderRequest, "Approved")}>Approve</button>
+                    <button className="admin-button admin-button--secondary" type="button" onClick={() => onRequestStatusChange(order, orderRequest, "Rejected")}>Reject</button>
+                  </>}
+                  {allowed.filter((value) => !["Approved", "Rejected"].includes(value)).map((value) => (
+                    <button className="admin-button admin-button--secondary" type="button" key={value} onClick={() => onRequestStatusChange(order, orderRequest, value)}>{value}</button>
+                  ))}
+                </div>
+              </article>
+            );
+          })}</div> : <p>No customer requests for this order.</p>}
+        </section>
         <section className="admin-detail-card"><div className="admin-panel__heading"><div><h3>Status timeline</h3><p>Current status: <StatusPill status={order.status} /></p></div>{terminal ? null : <label className="admin-field admin-field--compact">Update status<select value={order.status} onChange={(event) => event.target.value !== order.status && onStatusChange(order, event.target.value)}>{allowedStatuses.map((value) => <option key={value}>{value}</option>)}</select></label>}</div><ol className="admin-timeline">{history.map((event, index) => <li key={`${event.status}-${event.at}-${index}`}><i /><div><strong>{event.status}</strong><small>{dateText(event.at)}{event.note ? ` · ${event.note}` : ""}</small></div></li>)}</ol></section>
         <div className="admin-modal__actions"><button className="admin-button admin-button--secondary" type="button" onClick={onClose}>Close</button></div>
       </section>

@@ -17,6 +17,29 @@ const statusEventSchema = new mongoose.Schema({
   note: { type: String, default: "" },
 }, { _id: false });
 
+const orderRequestSchema = new mongoose.Schema({
+  type: { type: String, enum: ["cancel", "return", "exchange"], required: true },
+  items: [{
+    index: { type: Number, required: true },
+    itemId: { type: String, required: true },
+    name: { type: String, required: true },
+    quantity: { type: Number, required: true },
+  }],
+  reason: { type: String, required: true },
+  comment: { type: String, default: "" },
+  photos: { type: [String], default: [] },
+  refundMethod: { type: String, enum: ["original", "store-credit", null], default: null },
+  exchangeOption: { type: String, enum: ["same-product", "different-variant", null], default: null },
+  requestedVariant: { type: String, default: "" },
+  status: {
+    type: String,
+    enum: ["Requested", "Approved", "Rejected", "Picked up", "Refunded", "New item shipped", "Cancelled"],
+    required: true,
+  },
+  history: { type: [statusEventSchema], default: [] },
+  createdAt: { type: Date, default: Date.now },
+}, { _id: true });
+
 const orderSchema = new mongoose.Schema({
   orderId: { type: String, required: true, unique: true },
   user: { type: mongoose.Schema.Types.ObjectId, ref: "Customer", default: null },
@@ -45,6 +68,8 @@ const orderSchema = new mongoose.Schema({
     default: "Placed",
   },
   statusHistory: { type: [statusEventSchema], default: [] },
+  orderRequests: { type: [orderRequestSchema], default: [] },
+  requestedItemIndexes: { type: [Number], default: [] },
   deliveryAddress: {
     fullName: { type: String, required: true },
     email: { type: String, default: "" },
