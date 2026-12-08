@@ -1060,7 +1060,7 @@
    READY-MADE PROJECTS SECTION
    ======================================================== */
 .l2-ready-projects {
-  padding: 48px 0 42px;
+  padding: 16px 0 56px;
   background: var(--l2-theme-background);
 }
 .l2-ready-projects__viewport {
@@ -1300,7 +1300,7 @@
 
 @media (max-width: 639px) {
   .l2-ready-projects {
-    padding: 34px 0 32px;
+    padding: 8px 0 38px;
   }
   .l2-ready-projects .l2-featured-brands__header {
     flex-direction: row;
@@ -1327,5 +1327,199 @@
   }
   .l2-ready-card {
     flex: 0 0 min(82vw, 300px);
+  }
+}
+
+/* ========================================================
+   SUPPORT CONTACT CARD & NEWSLETTER FEEDBACK (PHASE 2)
+   ======================================================== */
+.l2-contact-card {
+  margin-top: 28px;
+  padding: 24px;
+  border: 1px solid var(--l2-theme-border);
+  border-radius: 14px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.l2-contact-card__head h3 {
+  margin: 0;
+  color: var(--l2-theme-deep);
+  font-family: "Manrope", sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+}
+.l2-contact-card__head p {
+  margin: 4px 0 0;
+  color: #6b617d;
+  font-size: 13.5px;
+}
+.l2-contact-card__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.l2-contact-card input,
+.l2-contact-card textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--l2-theme-border);
+  border-radius: 9px;
+  padding: 11px 14px;
+  color: var(--l2-theme-text);
+  background: #fdfcff;
+  font-family: inherit;
+  font-size: 14px;
+  outline: 0;
+}
+.l2-contact-card input:focus,
+.l2-contact-card textarea:focus {
+  border-color: var(--l2-theme-accent);
+  box-shadow: 0 0 0 3px rgba(101, 38, 199, .1);
+}
+.l2-contact-card__foot {
+  display: flex;
+  justify-content: flex-end;
+}
+.l2-contact-status {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.l2-contact-status--success {
+  background: #ecfdf5;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+.l2-contact-status--error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+.l2-newsletter-msg {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.l2-newsletter-msg--success {
+  color: #a7f3d0;
+}
+.l2-newsletter-msg--error {
+  color: #fecaca;
+}
+.l2-notif-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.l2-notif-dropdown {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(330px, calc(100vw - 28px));
+  border: 1px solid var(--l2-border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 16px 38px rgba(38, 0, 102, .16);
+  overflow: hidden;
+}
+.l2-notif-dropdown__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid #f0ecf7;
+}
+.l2-notif-dropdown__head strong {
+  font-size: 13.5px;
+  color: var(--l2-theme-deep);
+}
+.l2-notif-dropdown__head button {
+  border: 0;
+  background: transparent;
+  color: #6526c7;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.l2-notif-dropdown__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.l2-notif-dropdown__list li {
+  border-bottom: 1px solid #f4f1fa;
+}
+.l2-notif-dropdown__list li.is-unread {
+  background: #f8f5ff;
+}
+.l2-notif-dropdown__list a {
+  display: grid;
+  gap: 3px;
+  padding: 10px 14px;
+}
+.l2-notif-dropdown__list a:hover {
+  background: #f2edff;
+}
+.l2-notif-dropdown__list strong {
+  font-size: 12.5px;
+  color: var(--l2-theme-deep);
+}
+.l2-notif-dropdown__list span {
+  font-size: 12px;
+  color: #6b617d;
+  line-height: 1.4;
+}
+.l2-notif-dropdown__empty {
+  padding: 18px 14px;
+  text-align: center;
+  color: #6b617d;
+  font-size: 12.5px;
+}
+.l2-notif-dropdown__empty p {
+  margin: 0 0 8px;
+}
+.l2-notif-dropdown__empty a,
+.l2-notif-dropdown__foot a {
+  color: #6526c7;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.l2-notif-dropdown__foot {
+  padding: 10px 14px;
+  text-align: center;
+  border-top: 1px solid #f0ecf7;
+  background: #fcfaff;
+}
+@media (max-width: 639px) {
+  .l2-notif-dropdown {
+    position: fixed;
+    top: 146px;
+    left: 14px;
+    right: 14px;
+    width: auto;
+  }
+}
+@media (max-width: 767px) {
+  .l2-contact-card {
+    padding: 16px;
+  }
+  .l2-contact-card__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .l2-contact-card input,
+  .l2-contact-card textarea {
+    font-size: 16px;
+  }
+  .l2-contact-card__foot .l2-button {
+    width: 100%;
   }
 }

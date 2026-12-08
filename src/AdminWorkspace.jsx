@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { adminLoginSchema, articleSchema, categorySchema, productSchema } from "./lib/adminSchemas.js";
+import { adminLoginSchema, articleSchema, categorySchema, productSchema, seoSettingsSchema } from "./lib/adminSchemas.js";
+import { createSampleCsv } from "./lib/csvParser.js";
+import { executeRecaptcha } from "./lib/useRecaptcha.js";
+import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "./lib/seoDefaults.js";
 
 const navigation = [
   ["dashboard", "Overview", "overview", "/admin"],
@@ -13,6 +16,9 @@ const navigation = [
   ["articles", "Blogs & tutorials", "articles", "/admin/articles"],
   ["orders", "Orders", "orders", "/admin/orders"],
   ["customers", "Customers", "customers", "/admin/customers"],
+  ["notifications", "Notifications", "bell", "/admin/notifications"],
+  ["emails", "Emails", "mail", "/admin/emails"],
+  ["seo", "SEO", "seo", "/admin/seo"],
   ["analytics", "Analytics", "analytics", "/admin/analytics"],
 ];
 const lineIconArtwork = {
@@ -25,6 +31,9 @@ const lineIconArtwork = {
   orders: <><path d="M5 8h14l1 12H4L5 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2M8 12h8" /></>,
   customers: <><circle cx="9" cy="8" r="3" /><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 2.5 3.7V20" /></>,
   analytics: <><path d="M4 20V11M10 20V5M16 20v-8M22 20H2" /><path d="m3 8 6-4 5 5 7-6" /></>,
+  bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
+  seo: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5M8 11h5.5M8 8.5h5.5M8 13.5h3" /></>,
   bold: <><path d="M7 4.5h5.5a3.5 3.5 0 0 1 0 7H7z" /><path d="M7 11.5h6.5a4 4 0 0 1 0 8H7z" /></>,
   italic: <><path d="M14 4h6M4 20h6M14 4 10 20" /></>,
   underline: <><path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" /></>,
@@ -81,8 +90,60 @@ export function AdminFrame({ children }) {
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifItems, setNotifItems] = useState([]);
+  const [notifUnread, setNotifUnread] = useState(0);
+  const notifRef = useRef(null);
+  const lastOrderNotifRef = useRef(undefined);
   const active = navigation.find(([key, , , href]) => key === "dashboard" ? pathname === href : pathname.startsWith(href))?.[0] || "dashboard";
   const title = navigation.find(([key]) => key === active)?.[1] || "Admin";
+
+  useEffect(() => {
+    let activePoll = true;
+    const poll = () => {
+      api("/api/admin/notifications")
+        .then((data) => {
+          if (!activePoll) return;
+          setNotifItems(Array.isArray(data.items) ? data.items.slice(0, 10) : []);
+          setNotifUnread(Number(data.unreadCount) || 0);
+          if (lastOrderNotifRef.current !== undefined && data.latestOrderId && data.latestOrderId !== lastOrderNotifRef.current) {
+            setToast({ type: "success", message: "New order received" });
+          }
+          lastOrderNotifRef.current = data.latestOrderId || null;
+        })
+        .catch(() => {});
+    };
+    poll();
+    const timer = window.setInterval(poll, 30000);
+    return () => {
+      activePoll = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    const closeOutside = (event) => {
+      if (notifRef.current && !notifRef.current.contains(event.target)) setNotifOpen(false);
+    };
+    const closeEsc = (event) => {
+      if (event.key === "Escape") setNotifOpen(false);
+    };
+    document.addEventListener("mousedown", closeOutside);
+    window.addEventListener("keydown", closeEsc);
+    return () => {
+      document.removeEventListener("mousedown", closeOutside);
+      window.removeEventListener("keydown", closeEsc);
+    };
+  }, [notifOpen]);
+
+  async function markAllAdminNotifsRead() {
+    try {
+      await api("/api/admin/notifications", { method: "PATCH", body: JSON.stringify({ markAll: true }) });
+      setNotifItems((items) => items.map((item) => ({ ...item, isRead: true })));
+      setNotifUnread(0);
+    } catch {}
+  }
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -127,7 +188,46 @@ export function AdminFrame({ children }) {
         <header className="admin-topbar">
           <button className="admin-menu-button" type="button" aria-label="Open navigation" onClick={() => setDrawerOpen(true)}>☰</button>
           <div><p>MITRA SHOP / ADMIN</p><h1>{title}</h1></div>
-          <button className="admin-logout" type="button" onClick={logout}>Sign out <span aria-hidden="true">↗</span></button>
+          <div className="admin-topbar__actions">
+            <div className="admin-notif-wrap" ref={notifRef}>
+              <button
+                type="button"
+                className="admin-bell-button"
+                aria-label={`Notifications${notifUnread > 0 ? `, ${notifUnread} unread` : ""}`}
+                aria-expanded={notifOpen}
+                onClick={() => setNotifOpen((open) => !open)}
+              >
+                <LineIcon name="bell" />
+                {notifUnread > 0 && <span className="admin-bell-badge">{notifUnread > 99 ? "99+" : notifUnread}</span>}
+              </button>
+              {notifOpen && (
+                <div className="admin-notif-dropdown" role="dialog" aria-label="Admin notifications">
+                  <div className="admin-notif-dropdown__head">
+                    <strong>Notifications</strong>
+                    {notifUnread > 0 && <button type="button" onClick={markAllAdminNotifsRead}>Mark all read</button>}
+                  </div>
+                  {notifItems.length === 0 ? (
+                    <p className="admin-notif-dropdown__empty">No notifications yet.</p>
+                  ) : (
+                    <ul className="admin-notif-dropdown__list">
+                      {notifItems.map((item) => (
+                        <li key={item._id} className={item.isRead ? "" : "is-unread"}>
+                          <a href={item.link || "/admin/notifications"} onClick={() => setNotifOpen(false)}>
+                            <strong>{item.title}</strong>
+                            <span>{item.message}</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="admin-notif-dropdown__foot">
+                    <a href="/admin/notifications" onClick={() => setNotifOpen(false)}>View all</a>
+                  </div>
+                </div>
+              )}
+            </div>
+            <button className="admin-logout" type="button" onClick={logout}>Sign out <span aria-hidden="true">↗</span></button>
+          </div>
         </header>
         <main className="admin-content">{children}</main>
       </div>
@@ -153,7 +253,8 @@ export function AdminLogin() {
     setBusy(true);
     setError("");
     try {
-      await api("/api/admin/auth/login", { method: "POST", body: JSON.stringify(parsed.data) });
+      const recaptchaToken = await executeRecaptcha("admin_login");
+      await api("/api/admin/auth/login", { method: "POST", body: JSON.stringify({ ...parsed.data, recaptchaToken }) });
       const next = new URLSearchParams(window.location.search).get("next");
       router.replace(next?.startsWith("/admin") && next !== "/admin/login" ? next : "/admin");
     } catch (err) {
@@ -193,6 +294,10 @@ function StatusPill({ status }) {
 
 function MetricCard({ label, value, note, icon }) {
   return <article className="admin-metric"><span className="admin-metric__icon">{icon}</span><p>{label}</p><strong>{value}</strong><small>{note}</small></article>;
+}
+
+function getLowStockThreshold(item) {
+  return Number.isFinite(item.lowStockThreshold) ? item.lowStockThreshold : 5;
 }
 
 function DataTable({ headers, rows, emptyText = "No records found." }) {
@@ -236,7 +341,7 @@ function DashboardPage() {
         <MetricCard label="Orders" value={data.orderCount} note="All orders in period" icon="▧" />
         <MetricCard label="Average order" value={money(data.averageOrderValue)} note="Eligible orders only" icon="≈" />
         <MetricCard label="Pending orders" value={data.pendingOrders} note="Awaiting completion" icon="◷" />
-        <MetricCard label="Low stock" value={data.lowStock} note="Published items below 5" icon="!" />
+        <MetricCard label="Low stock" value={data.lowStock} note="Published products at/below threshold" icon="!" />
       </div>
       <div className="admin-metrics admin-metrics--secondary">
         <MetricCard label="Out of stock" value={data.outOfStock} note="Published products" icon="0" />
@@ -264,8 +369,8 @@ function DashboardPage() {
           {data.topProducts.length ? <DataTable headers={["Product", "Sold", "Revenue"]} rows={data.topProducts.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item._id}</strong></td><td data-label="Sold">{item.quantity}</td><td data-label="Revenue">{money(item.revenue)}</td></tr>)} /> : <EmptyState>No product sales yet.</EmptyState>}
         </section>
         <section className="admin-panel">
-          <div className="admin-panel__heading"><div><h3>Low stock</h3><p>Published products below 5 units</p></div><a className="admin-text-link" href="/admin/inventory">Inventory →</a></div>
-          {data.lowStockItems.length ? <DataTable headers={["Product", "Stock"]} rows={data.lowStockItems.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item.name}</strong></td><td data-label="Stock">{item.stock}</td></tr>)} /> : <EmptyState>All published products are well stocked.</EmptyState>}
+          <div className="admin-panel__heading"><div><h3>Low stock</h3><p>Published products at or below their threshold</p></div><a className="admin-text-link" href="/admin/inventory?stock=low">Inventory →</a></div>
+          {data.lowStockItems.length ? <DataTable headers={["Product", "Stock", "Threshold", "Action"]} rows={data.lowStockItems.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item.name}</strong></td><td data-label="Stock">{item.stock}</td><td data-label="Threshold">{getLowStockThreshold(item)}</td><td data-label="Action"><a className="admin-inline-button" href="/admin/inventory?stock=low">Update stock</a></td></tr>)} /> : <EmptyState>All published products are well stocked.</EmptyState>}
         </section>
       </div>
       <section className="admin-panel">
@@ -277,12 +382,16 @@ function DashboardPage() {
 }
 
 const emptyProduct = (type = "product") => ({
-  name: "", slug: "", description: "", images: [], price: "", mrp: "", stock: 0,
+  name: "", slug: "", description: "", images: [], price: "", mrp: "", stock: 0, lowStockThreshold: 5, sku: "",
   category: "", brand: "", type, level: type === "project" ? "Beginner" : "",
   included: [], featured: false, status: "draft", rating: 0, reviews: 0, badge: "",
 });
 const emptyCategory = () => ({ name: "", slug: "", parent: null, image: "", description: "", order: 0, active: true });
-const emptyArticle = () => ({ title: "", slug: "", type: "blog", excerpt: "", content: "", coverImage: "", author: "", status: "draft" });
+const emptyArticle = () => ({
+  title: "", slug: "", type: "blog", excerpt: "", content: "", coverImage: "",
+  metaTitle: "", metaDescription: "", focusKeyword: "", shareImage: "", coverImageAlt: "",
+  author: "", status: "draft",
+});
 
 function flattenCategories(categories, depth = 0, result = []) {
   categories.forEach((category) => {
@@ -359,6 +468,8 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
           <label className="admin-field">Price (₹)<input type="number" min="0" step="0.01" value={form.price} onChange={(event) => update("price", event.target.value)} required /></label>
           <label className="admin-field">MRP (₹)<input type="number" min="0" step="0.01" value={form.mrp} onChange={(event) => update("mrp", event.target.value)} /></label>
           <label className="admin-field">Stock<input type="number" min="0" step="1" value={form.stock} onChange={(event) => update("stock", event.target.value)} required /></label>
+          {type === "product" && <label className="admin-field">SKU (optional)<input value={form.sku || ""} maxLength="100" onChange={(event) => update("sku", event.target.value)} /></label>}
+          {type === "product" && <label className="admin-field">Low stock threshold<input type="number" min="0" max="10000" step="1" value={form.lowStockThreshold} onChange={(event) => update("lowStockThreshold", event.target.value)} required /><small>Alert when stock falls to this quantity or lower.</small></label>}
           <label className="admin-field">Status<select value={form.status} onChange={(event) => update("status", event.target.value)}><option value="draft">Draft</option><option value="published">Published</option></select></label>
           {type === "project" && <>
             <label className="admin-field">Level<select value={form.level} onChange={(event) => update("level", event.target.value)}><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
@@ -950,6 +1061,18 @@ export function AdminArticleEditor({ id = null }) {
     }
   }
 
+  const plainContent = form.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const wordCount = plainContent ? plainContent.split(" ").length : 0;
+  const keyword = form.focusKeyword.trim().toLowerCase();
+  const searchTitle = (form.metaTitle || form.title).toLowerCase();
+  const seoChecks = [
+    { label: "Focus keyword appears in title", passed: Boolean(keyword && searchTitle.includes(keyword)) },
+    { label: "Meta description is 120–160 characters", passed: form.metaDescription.length >= 120 && form.metaDescription.length <= 160 },
+    { label: "Article has at least 300 words", passed: wordCount >= 300 },
+    { label: "Cover image has descriptive alt text", passed: Boolean(form.coverImage && form.coverImageAlt.trim()) },
+  ];
+  const seoScore = Math.round((seoChecks.filter((check) => check.passed).length / seoChecks.length) * 100);
+
   if (loading) return <div className="admin-loading"><span className="admin-spinner" /> Loading article…</div>;
 
   return (
@@ -984,9 +1107,6 @@ export function AdminArticleEditor({ id = null }) {
             <details className="article-editor-details">
               <summary>Excerpt and publishing details</summary>
               <div className="article-editor-details__fields">
-                <label className="admin-field">URL slug
-                  <div className="article-slug-field"><span>/blog/</span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></div>
-                </label>
                 <label className="admin-field">Excerpt
                   <textarea rows="3" maxLength="600" value={form.excerpt} onChange={(event) => update("excerpt", event.target.value)} placeholder="A short summary shown on article cards." />
                   <small>{form.excerpt.length}/600 characters</small>
@@ -997,6 +1117,38 @@ export function AdminArticleEditor({ id = null }) {
               </div>
             </details>
           </section>
+          <details className="admin-panel article-seo-card">
+            <summary>SEO</summary>
+            <div className="article-seo-card__body">
+              <label className="admin-field">URL slug
+                <div className="article-slug-field"><span>/blog/</span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></div>
+              </label>
+              <label className="admin-field">Meta title
+                <input maxLength="60" value={form.metaTitle} onChange={(event) => update("metaTitle", event.target.value)} placeholder={form.title || "Article title for search results"} />
+                <small>{form.metaTitle.length}/60 characters</small>
+              </label>
+              <label className="admin-field">Meta description
+                <textarea rows="3" maxLength="160" value={form.metaDescription} onChange={(event) => update("metaDescription", event.target.value)} placeholder="Write a concise search result description." />
+                <small>{form.metaDescription.length}/160 characters</small>
+              </label>
+              <label className="admin-field">Focus keyword
+                <input maxLength="100" value={form.focusKeyword} onChange={(event) => update("focusKeyword", event.target.value)} placeholder="e.g. beginner electronics kit" />
+              </label>
+              <label className="admin-field">Share image URL
+                <input type="url" maxLength="2048" value={form.shareImage} onChange={(event) => update("shareImage", event.target.value)} placeholder={form.coverImage || "https://…"} />
+              </label>
+              <section className="article-seo-preview" aria-label="Google search preview">
+                <span>Google search preview</span>
+                <strong>{form.metaTitle || form.title || "Article title"}</strong>
+                <small>Mitra Shop › blog › {form.slug || "article-slug"}</small>
+                <p>{form.metaDescription || form.excerpt || "Your article description will appear here in search results."}</p>
+              </section>
+              <div className="article-seo-score">
+                <div><strong>SEO score</strong><span>{seoScore}/100</span></div>
+                <ul>{seoChecks.map((check) => <li key={check.label} className={check.passed ? "is-passed" : ""}>{check.passed ? "✓" : "○"} {check.label}</li>)}</ul>
+              </div>
+            </div>
+          </details>
         </div>
         <aside className="article-writing-sidebar">
           <section className="admin-panel article-sidebar-card">
@@ -1031,6 +1183,9 @@ export function AdminArticleEditor({ id = null }) {
             {showCoverUrl && <label className="admin-field article-cover-url-field">Image URL
               <input type="url" value={form.coverImage} onChange={(event) => update("coverImage", event.target.value)} placeholder="https://…" />
             </label>}
+            <label className="admin-field article-cover-alt-field">Image alt text
+              <input maxLength="200" value={form.coverImageAlt} onChange={(event) => update("coverImageAlt", event.target.value)} placeholder="Describe the cover image" />
+            </label>
             {coverError && <p className="article-cover-error" role="alert">{coverError}</p>}
           </section>
         </aside>
@@ -1050,6 +1205,7 @@ function ProductsPage({ type, notify }) {
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const title = type === "project" ? "Ready-made projects" : "Products";
 
   async function load() {
@@ -1088,7 +1244,7 @@ function ProductsPage({ type, notify }) {
   const flatCategories = useMemo(() => flattenCategories(categories), [categories]);
   return (
     <>
-      <SectionHeading title={title} description={type === "project" ? "Manage the ready-to-build projects shown in the storefront." : "Manage your products, visibility, and inventory."} action={<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>＋ Add {type === "project" ? "project" : "product"}</button>} />
+      <SectionHeading title={title} description={type === "project" ? "Manage the ready-to-build projects shown in the storefront." : "Manage your products, visibility, and inventory."} action={<div className="admin-product-actions">{type === "product" && <button className="admin-button admin-button--secondary" type="button" onClick={() => setBulkImportOpen(true)}>Bulk import CSV</button>}<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>＋ Add {type === "project" ? "project" : "product"}</button></div>} />
       <section className="admin-panel">
         <div className="admin-toolbar"><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder={`Search ${type === "project" ? "projects" : "products"}…`} /></label><select aria-label="Filter by category" value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); }}><option value="">All categories</option>{flatCategories.map((entry) => <option key={entry._id} value={entry._id}>{`${"— ".repeat(entry.depth)}${entry.name}`}</option>)}</select><select aria-label="Filter by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select></div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
@@ -1100,7 +1256,111 @@ function ProductsPage({ type, notify }) {
         {!loading && pages > 1 && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {editor !== undefined && <ProductEditor item={editor} type={type} categories={categories} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); load(); }} notify={notify} />}
+      {bulkImportOpen && <ProductBulkImportModal onClose={() => setBulkImportOpen(false)} onComplete={load} />}
     </>
+  );
+}
+
+function ProductBulkImportModal({ onClose, onComplete }) {
+  const [fileName, setFileName] = useState("");
+  const [csv, setCsv] = useState("");
+  const [duplicateAction, setDuplicateAction] = useState("skip");
+  const [previewRows, setPreviewRows] = useState(null);
+  const [summary, setSummary] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function selectFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setError("");
+    setPreviewRows(null);
+    setSummary(null);
+    setFileName(file.name);
+    if (file.size > 2 * 1024 * 1024) {
+      setCsv("");
+      setError("CSV must be 2 MB or smaller.");
+      return;
+    }
+    try {
+      setCsv(await file.text());
+    } catch (readError) {
+      setCsv("");
+      setError(readError.message || "Could not read the selected CSV file.");
+    }
+  }
+
+  async function submit(mode) {
+    if (!csv || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api("/api/admin/products/bulk-import", {
+        method: "POST",
+        body: JSON.stringify({ mode, csv, duplicateAction }),
+      });
+      if (mode === "preview") {
+        setPreviewRows(result.rows);
+        setSummary(null);
+      } else {
+        setSummary(result);
+        onComplete();
+      }
+    } catch (submitError) {
+      setError(submitError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadSample() {
+    const blob = new Blob([createSampleCsv()], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "mitra-shop-products-sample.csv";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  const validCount = previewRows?.filter((row) => row.status === "valid").length || 0;
+  const skippedCount = previewRows?.filter((row) => row.status === "skipped").length || 0;
+  const invalidCount = previewRows?.filter((row) => row.status === "invalid").length || 0;
+
+  return (
+    <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+      <section className="admin-modal admin-modal--wide admin-csv-modal" role="dialog" aria-modal="true" aria-labelledby="admin-csv-heading">
+        <div className="admin-modal__heading"><div><span className="admin-eyebrow">PRODUCT CATALOG</span><h2 id="admin-csv-heading">Bulk import CSV</h2></div><button type="button" className="admin-icon-button" onClick={onClose} disabled={busy} aria-label="Close">×</button></div>
+        <p className="admin-csv-help">Upload up to 500 product rows (2 MB max). Use an existing category name or slug. Blank image URLs clear product images; imported new products start as drafts.</p>
+        {error && <p className="admin-form-error" role="alert">{error}</p>}
+        <div className="admin-csv-controls">
+          <label className="admin-upload-button">Choose CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={selectFile} /></label>
+          <button className="admin-button admin-button--secondary" type="button" onClick={downloadSample}>Download sample CSV</button>
+          <label className="admin-field admin-field--compact">Duplicate slug / SKU<select value={duplicateAction} disabled={busy} onChange={(event) => { setDuplicateAction(event.target.value); setPreviewRows(null); setSummary(null); }}><option value="skip">Skip existing</option><option value="update">Update existing product</option></select></label>
+        </div>
+        {fileName && <p className="admin-csv-file">{fileName}</p>}
+        <div className="admin-modal__actions admin-csv-actions">
+          <button className="admin-button admin-button--secondary" type="button" onClick={() => submit("preview")} disabled={busy || !csv}>{busy ? "Working…" : "Preview CSV"}</button>
+          <button className="admin-button admin-button--primary" type="button" onClick={() => submit("commit")} disabled={busy || !previewRows || !validCount || Boolean(summary)}>Confirm import</button>
+        </div>
+        {previewRows && <section className="admin-csv-preview" aria-live="polite">
+          <div className="admin-panel__heading"><div><h3>Preview</h3><p>{validCount} ready · {skippedCount} skipped · {invalidCount} invalid</p></div></div>
+          {previewRows.length ? <div className="admin-table-wrap"><table className="admin-table">
+            <thead><tr><th>Row</th><th>Name / slug</th><th>Category</th><th>Price</th><th>Stock</th><th>SKU</th><th>Result</th></tr></thead>
+            <tbody>{previewRows.map((row) => <tr key={row.rowNumber} className={`admin-csv-preview__row admin-csv-preview__row--${row.status}`}>
+              <td data-label="Row">{row.rowNumber}</td><td data-label="Name / slug"><strong>{row.name || "—"}</strong><small>{row.slug}</small></td><td data-label="Category">{row.category || "—"}</td><td data-label="Price">{row.price === "" ? "—" : Number.isFinite(Number(row.price)) ? money(row.price) : row.price}</td><td data-label="Stock">{row.stock === "" ? "—" : row.stock}</td><td data-label="SKU">{row.sku || "—"}</td>
+              <td data-label="Result"><strong>{row.status === "valid" ? (row.action === "update" ? "Update" : "Ready") : row.status === "skipped" ? "Skipped" : "Invalid"}</strong>{row.reason && <small>{row.reason}</small>}</td>
+            </tr>)}</tbody>
+          </table></div> : <EmptyState>No product rows found in this CSV.</EmptyState>}
+        </section>}
+        {summary && <section className="admin-csv-summary" role="status">
+          <h3>Import complete</h3>
+          <p><strong>{summary.added}</strong> added · <strong>{summary.updated}</strong> updated · <strong>{summary.skipped}</strong> skipped · <strong>{summary.failed}</strong> failed</p>
+          {summary.errors.length > 0 && <ul>{summary.errors.map((item) => <li key={`${item.row}-${item.reason}`}>Row {item.row}: {item.reason}</li>)}</ul>}
+        </section>}
+        <div className="admin-modal__actions"><button type="button" className="admin-button admin-button--secondary" onClick={onClose} disabled={busy}>Close</button></div>
+      </section>
+    </div>
   );
 }
 
@@ -1211,6 +1471,7 @@ function OrdersPage({ notify }) {
   const [selectedIds, setSelectedIds] = useState([]);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [searchReady, setSearchReady] = useState(false);
   async function load() {
     setLoading(true); setError("");
     setSelectedIds([]);
@@ -1221,7 +1482,11 @@ function OrdersPage({ notify }) {
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
   }
-  useEffect(() => { load(); }, [status, from, to, search, page, sort, direction]);
+  useEffect(() => {
+    setSearch(new URLSearchParams(window.location.search).get("search") || "");
+    setSearchReady(true);
+  }, []);
+  useEffect(() => { if (searchReady) load(); }, [searchReady, status, from, to, search, page, sort, direction]);
 
   const allVisibleSelected = items.length > 0 && items.every((order) => selectedIds.includes(order._id));
   function toggleVisibleSelection(checked) {
@@ -1419,56 +1684,85 @@ function CustomersPage() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [sort, setSort] = useState("newest");
   const [selected, setSelected] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [profileError, setProfileError] = useState("");
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    setLoading(true); setError("");
     const timer = setTimeout(() => {
-      api(`/api/admin/customers?search=${encodeURIComponent(search)}&page=${page}&limit=10`)
+      const query = new URLSearchParams({ search, page: String(page), limit: "10", sort });
+      api(`/api/admin/customers?${query}`)
         .then((result) => { if (active) { setItems(result.items); setPages(result.pages); setTotal(result.total); } })
         .catch((err) => { if (active) setError(err.message); })
         .finally(() => { if (active) setLoading(false); });
     }, 180);
     return () => { active = false; clearTimeout(timer); };
-  }, [search, page]);
+  }, [search, page, sort]);
 
-  async function openProfile(customer) {
-    setProfileLoading(true);
-    setError("");
+  async function loadProfileOrders(customerId, ordersPage = 1, initial = false) {
+    if (initial) setProfileLoading(true);
+    else setOrdersLoading(true);
+    setProfileError("");
     try {
-      setSelected((await api(`/api/admin/customers/${customer._id}`)).item);
+      setSelected((await api(`/api/admin/customers/${customerId}?page=${ordersPage}`)).item);
     } catch (err) {
-      setError(err.message);
+      setProfileError(err.message);
     } finally {
-      setProfileLoading(false);
+      if (initial) setProfileLoading(false);
+      else setOrdersLoading(false);
     }
+  }
+  function openProfile(customer) {
+    setSelected(null);
+    loadProfileOrders(customer._id, 1, true);
+  }
+  function openCustomerOrders(customer) {
+    openProfile(customer);
   }
   return (
     <>
-      <SectionHeading title="Customers" description="Browse customer accounts and order history counts." />
+      <SectionHeading title="Customers" description="Filter customer accounts by order activity and lifetime spend." />
       <section className="admin-panel">
-        <div className="admin-toolbar"><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search name, email, or mobile…" /></label></div>
+        <div className="admin-toolbar">
+          <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search name, email, or mobile…" /></label>
+          <label className="admin-field admin-field--compact">Sort by<select value={sort} onChange={(event) => { setPage(1); setSort(event.target.value); }}><option value="newest">Newest</option><option value="most_orders">Most orders</option><option value="highest_spend">Highest spend</option></select></label>
+        </div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading customers…</div> : <DataTable headers={["Customer", "Mobile", "Joined", "Orders", "Lifetime spend", "Details"]} rows={items.map((customer) => <tr key={customer._id}><td data-label="Customer"><strong>{customer.fullName}</strong><small>{customer.email}</small></td><td data-label="Mobile">{customer.mobile || "—"}</td><td data-label="Joined">{dateText(customer.createdAt)}</td><td data-label="Orders">{customer.ordersCount}</td><td data-label="Lifetime spend">{money(customer.lifetimeSpend)}</td><td data-label="Details"><button className="admin-inline-button" type="button" onClick={() => openProfile(customer)}>View profile</button></td></tr>)} emptyText="No customers found." />}
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading customers…</div> : <DataTable headers={["Customer", "Mobile", "Joined", "Total orders", "Total spent", "Details"]} rows={items.map((customer) => <tr key={customer._id} role="button" tabIndex={0} aria-label={`View orders for ${customer.fullName}`} onClick={() => openCustomerOrders(customer)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openCustomerOrders(customer); } }}>
+          <td data-label="Customer"><strong>{customer.fullName}</strong><small>{customer.email}</small>{customer.isTopCustomer && <span className="admin-top-customer">Top customer</span>}</td>
+          <td data-label="Mobile">{customer.mobile || "—"}</td><td data-label="Joined">{dateText(customer.createdAt)}</td><td data-label="Total orders">{customer.ordersCount}</td><td data-label="Total spent">{money(customer.lifetimeSpend)}</td>
+          <td data-label="Details"><button className="admin-inline-button" type="button" onClick={(event) => { event.stopPropagation(); openCustomerOrders(customer); }}>View orders</button></td>
+        </tr>)} emptyText="No customers found." />}
         {!loading && <div className="admin-pagination"><span>{total} customer{total === 1 ? "" : "s"} · Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {profileLoading && <div className="admin-loading"><span className="admin-spinner" /> Loading customer…</div>}
-      {selected && <CustomerDetails customer={selected} onClose={() => setSelected(null)} />}
+      {profileError && !selected && <p className="admin-notice admin-notice--error" role="alert">{profileError}</p>}
+      {selected && <CustomerDetails customer={selected} loading={ordersLoading} error={profileError} onPageChange={(nextPage) => loadProfileOrders(selected._id, nextPage)} onClose={() => setSelected(null)} />}
     </>
   );
 }
 
-function CustomerDetails({ customer, onClose }) {
+function CustomerDetails({ customer, loading, error, onPageChange, onClose }) {
   return (
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="admin-modal admin-modal--wide" role="dialog" aria-modal="true" aria-labelledby="admin-customer-heading">
         <div className="admin-modal__heading"><div><span className="admin-eyebrow">CUSTOMER PROFILE</span><h2 id="admin-customer-heading">{customer.fullName}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close">×</button></div>
         <div className="admin-order-grid">
           <section className="admin-detail-card"><h3>Contact</h3><p>{customer.email}</p><p>{customer.mobile || "No mobile on file"}</p><small>Joined {dateText(customer.createdAt)}</small></section>
-          <section className="admin-detail-card"><h3>Customer value</h3><strong>{customer.orderCount} orders</strong><p>{money(customer.lifetimeSpend)} lifetime spend</p></section>
+          <section className="admin-detail-card"><h3>Customer value</h3><strong>{customer.ordersCount} orders</strong><p>{money(customer.lifetimeSpend)} lifetime spend</p></section>
         </div>
-        <section className="admin-detail-card admin-order-items"><h3>Recent orders</h3>{customer.recentOrders?.length ? customer.recentOrders.map((order) => <div className="admin-order-item" key={order._id}><span><strong>#{order.orderId}</strong><small>{dateText(order.createdAt)} · {order.status}</small></span><strong>{money(order.total)}</strong></div>) : <EmptyState>No orders found.</EmptyState>}</section>
+        <section className="admin-detail-card admin-order-items">
+          <div className="admin-panel__heading"><div><h3>Orders ({customer.ordersCount})</h3><p>All customer orders, newest first</p></div><a className="admin-text-link" href="/admin/orders">Open order manager <span>→</span></a></div>
+          {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
+          {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading orders…</div> : customer.recentOrders?.length ? customer.recentOrders.map((order) => <div className="admin-order-item" key={order._id}>
+            <span><strong>#{order.orderId}</strong><small>{dateText(order.createdAt)} · {order.status}</small></span>
+            <span className="admin-customer-order-total"><strong>{money(order.total)}</strong><a className="admin-inline-button" href={`/admin/orders?search=${encodeURIComponent(order.orderId)}`}>View order</a></span>
+          </div>) : <EmptyState>No orders found.</EmptyState>}
+          {!loading && customer.ordersCount > 0 && <div className="admin-pagination"><span>Page {customer.ordersPage} of {customer.ordersPages}</span><div><button type="button" disabled={customer.ordersPage <= 1} onClick={() => onPageChange(customer.ordersPage - 1)}>Previous</button><button type="button" disabled={customer.ordersPage >= customer.ordersPages} onClick={() => onPageChange(customer.ordersPage + 1)}>Next</button></div></div>}
+        </section>
         <div className="admin-modal__actions"><button className="admin-button admin-button--secondary" type="button" onClick={onClose}>Close</button></div>
       </section>
     </div>
@@ -1484,6 +1778,11 @@ function InventoryPage({ notify }) {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [editing, setEditing] = useState(null);
+
+  useEffect(() => {
+    const stockFilter = new URLSearchParams(window.location.search).get("stock");
+    if (stockFilter === "low" || stockFilter === "out") setFilter(stockFilter);
+  }, []);
 
   async function load() {
     setLoading(true); setError("");
@@ -1515,10 +1814,14 @@ function InventoryPage({ notify }) {
       <section className="admin-panel">
         <div className="admin-toolbar">
           <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search inventory…" /></label>
-          <select aria-label="Filter inventory" value={filter} onChange={(event) => { setPage(1); setFilter(event.target.value); }}><option value="all">All stock</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
+          <div className="admin-stock-tabs" role="group" aria-label="Inventory stock filter">
+            {[["all", "All"], ["low", "Low stock"], ["out", "Out of stock"]].map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={filter === value} onClick={() => { setPage(1); setFilter(value); }}>{label}</button>
+            ))}
+          </div>
         </div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading inventory…</div> : <DataTable headers={["Product", "Stock", "Status", "Action"]} rows={items.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item.name}</strong><small>/{item.slug}</small></td><td data-label="Stock">{item.stock}</td><td data-label="Status"><StatusPill status={item.stock === 0 ? "Out of stock" : item.stock < 5 ? "Low stock" : "In stock"} /></td><td data-label="Action"><button className="admin-inline-button" type="button" onClick={() => setEditing(item)}>Adjust stock</button></td></tr>)} emptyText="No inventory matches these filters." />}
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading inventory…</div> : <DataTable headers={["Product", "Stock", "Threshold", "Status", "Action"]} rows={items.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item.name}</strong><small>/{item.slug}</small></td><td data-label="Stock">{item.stock}</td><td data-label="Threshold">{getLowStockThreshold(item)}</td><td data-label="Status"><StatusPill status={item.stock === 0 ? "Out of stock" : item.stock <= getLowStockThreshold(item) ? "Low stock" : "In stock"} /></td><td data-label="Action"><button className="admin-inline-button" type="button" onClick={() => setEditing(item)}>Update stock</button></td></tr>)} emptyText="No inventory matches these filters." />}
         {!loading && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {editing && <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setEditing(null)}><form className="admin-modal" onSubmit={saveAdjustment}><div className="admin-modal__heading"><div><span className="admin-eyebrow">STOCK ADJUSTMENT</span><h2>{editing.name}</h2></div><button type="button" className="admin-icon-button" onClick={() => setEditing(null)} aria-label="Close">×</button></div><div className="admin-form-stack"><label className="admin-field">New quantity<input name="quantity" type="number" min="0" max="1000000" step="1" defaultValue={editing.stock} required /></label><label className="admin-field">Reason<input name="reason" minLength="3" maxLength="300" placeholder="Received shipment or inventory correction" required /></label></div><div className="admin-modal__actions"><button type="button" className="admin-button admin-button--secondary" onClick={() => setEditing(null)}>Cancel</button><button type="submit" className="admin-button admin-button--primary">Save adjustment</button></div></form></div>}
@@ -1545,6 +1848,410 @@ function AnalyticsPage() {
   );
 }
 
+function NotificationsPage({ notify }) {
+  const [items, setItems] = useState([]);
+  const [events, setEvents] = useState({});
+  const [eventDefs, setEventDefs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [broadcast, setBroadcast] = useState({ title: "", message: "", link: "/landing-page-two" });
+  const [broadcastBusy, setBroadcastBusy] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const [notifRes, settingsRes] = await Promise.all([
+        api("/api/admin/notifications"),
+        api("/api/admin/notifications/settings"),
+      ]);
+      setItems(notifRes.items || []);
+      setEvents(settingsRes.settings?.events || {});
+      setEventDefs(settingsRes.eventDefinitions || []);
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { load(); }, []);
+
+  async function toggleSetting(key, channel) {
+    const nextEvents = {
+      ...events,
+      [key]: {
+        inApp: events[key]?.inApp ?? true,
+        email: events[key]?.email ?? true,
+        [channel]: !(events[key]?.[channel] ?? true),
+      },
+    };
+    setEvents(nextEvents);
+    setSavingSettings(true);
+    try {
+      await api("/api/admin/notifications/settings", {
+        method: "PUT",
+        body: JSON.stringify({ events: nextEvents }),
+      });
+      notify("Notification preferences updated.");
+    } catch (err) {
+      notify(err.message, "error");
+      load();
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  async function markAllRead() {
+    try {
+      await api("/api/admin/notifications", { method: "PATCH", body: JSON.stringify({ markAll: true }) });
+      setItems((curr) => curr.map((item) => ({ ...item, isRead: true })));
+      notify("All notifications marked as read.");
+    } catch (err) {
+      notify(err.message, "error");
+    }
+  }
+
+  async function sendBroadcast(event) {
+    event.preventDefault();
+    setBroadcastBusy(true);
+    try {
+      const res = await api("/api/admin/notifications/broadcast", {
+        method: "POST",
+        body: JSON.stringify(broadcast),
+      });
+      setBroadcast({ title: "", message: "", link: "/landing-page-two" });
+      notify(`Broadcast sent to ${res.count} customer(s).`);
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setBroadcastBusy(false);
+    }
+  }
+
+  if (loading) return <div className="admin-loading"><span className="admin-spinner" /> Loading notifications…</div>;
+
+  return (
+    <>
+      <SectionHeading
+        title="Notifications"
+        description="Manage in-app & email triggers, view admin alerts, and broadcast announcements to customers."
+        action={items.some((i) => !i.isRead) ? <button type="button" className="admin-button admin-button--secondary" onClick={markAllRead}>Mark all read</button> : null}
+      />
+
+      <div className="admin-overview-grid">
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Event toggles</h3><p>Enable or disable In-App and Email alerts per event</p></div></div>
+          <DataTable
+            headers={["Event", "Audience", "In-app", "Email"]}
+            rows={eventDefs.map((def) => (
+              <tr key={def.key}>
+                <td data-label="Event"><strong>{def.label}</strong></td>
+                <td data-label="Audience">{def.audience}</td>
+                <td data-label="In-app">
+                  <input type="checkbox" disabled={savingSettings} checked={events[def.key]?.inApp !== false} onChange={() => toggleSetting(def.key, "inApp")} aria-label={`${def.label} in-app`} />
+                </td>
+                <td data-label="Email">
+                  <input type="checkbox" disabled={savingSettings} checked={events[def.key]?.email !== false} onChange={() => toggleSetting(def.key, "email")} aria-label={`${def.label} email`} />
+                </td>
+              </tr>
+            ))}
+          />
+        </section>
+
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Broadcast to customers</h3><p>Send an in-app announcement to every customer account</p></div></div>
+          <form className="admin-form-stack" onSubmit={sendBroadcast}>
+            <label className="admin-field">Title<input value={broadcast.title} onChange={(e) => setBroadcast((b) => ({ ...b, title: e.target.value }))} placeholder="Weekend Maker Sale — 10% Off" minLength={2} maxLength={120} required /></label>
+            <label className="admin-field">Message<textarea rows={3} value={broadcast.message} onChange={(e) => setBroadcast((b) => ({ ...b, message: e.target.value }))} placeholder="Use code MITRA10 at checkout..." minLength={4} maxLength={600} required /></label>
+            <label className="admin-field">Target link (optional)<input value={broadcast.link} onChange={(e) => setBroadcast((b) => ({ ...b, link: e.target.value }))} placeholder="/landing-page-two" maxLength={300} /></label>
+            <div className="admin-modal__actions"><button type="submit" className="admin-button admin-button--primary" disabled={broadcastBusy}>{broadcastBusy ? "Sending…" : "Send broadcast"}</button></div>
+          </form>
+        </section>
+      </div>
+
+      <section className="admin-panel" style={{ marginTop: "20px" }}>
+        <div className="admin-panel__heading"><div><h3>Recent admin alerts</h3><p>Latest 50 store activity notifications</p></div></div>
+        <DataTable
+          headers={["Alert", "Details", "Time", "Status"]}
+          rows={items.map((item) => (
+            <tr key={item._id}>
+              <td data-label="Alert"><strong>{item.title}</strong></td>
+              <td data-label="Details">{item.message}</td>
+              <td data-label="Time">{dateText(item.createdAt)}</td>
+              <td data-label="Status"><StatusPill status={item.isRead ? "Read" : "Unread"} /></td>
+            </tr>
+          ))}
+          emptyText="No admin notifications yet."
+        />
+      </section>
+    </>
+  );
+}
+
+function EmailsPage({ notify }) {
+  const [items, setItems] = useState([]);
+  const [typeDefs, setTypeDefs] = useState([]);
+  const [adminNotifyEmail, setAdminNotifyEmail] = useState("");
+  const [emailToggles, setEmailToggles] = useState({});
+  const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [resendingId, setResendingId] = useState("");
+  const [summaryBusy, setSummaryBusy] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const q = new URLSearchParams({ page: String(page), limit: "20" });
+      if (statusFilter) q.set("status", statusFilter);
+      const data = await api(`/api/admin/emails?${q}`);
+      setItems(data.items || []);
+      setTotal(data.total || 0);
+      setPages(data.pages || 1);
+      setTypeDefs(data.typeDefinitions || []);
+      setAdminNotifyEmail(data.settings?.adminNotifyEmail || "");
+      setEmailToggles(data.settings?.emailToggles || {});
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { load(); }, [page, statusFilter]);
+
+  async function saveSettings(nextEmail = adminNotifyEmail, nextToggles = emailToggles) {
+    setSaving(true);
+    try {
+      const res = await api("/api/admin/emails/settings", {
+        method: "PUT",
+        body: JSON.stringify({ adminNotifyEmail: nextEmail, emailToggles: nextToggles }),
+      });
+      setAdminNotifyEmail(res.settings?.adminNotifyEmail || "");
+      setEmailToggles(res.settings?.emailToggles || nextToggles);
+      notify("Email settings saved.");
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleType(key) {
+    const next = { ...emailToggles, [key]: !(emailToggles[key] !== false) };
+    setEmailToggles(next);
+    await saveSettings(adminNotifyEmail, next);
+  }
+
+  async function resendEmail(id) {
+    setResendingId(id);
+    try {
+      await api(`/api/admin/emails/${id}/resend`, { method: "POST" });
+      notify("Email resent successfully.");
+      load();
+    } catch (err) {
+      notify(err.message, "error");
+      load();
+    } finally {
+      setResendingId("");
+    }
+  }
+
+  async function sendLowStockSummary() {
+    setSummaryBusy(true);
+    try {
+      const res = await api("/api/admin/emails/low-stock-summary", { method: "POST" });
+      if (res.count === 0) notify(res.message || "No low-stock items.");
+      else if (res.skipped) notify(res.error || "Low-stock summary email is disabled.", "error");
+      else if (res.ok) notify(`Low-stock summary sent (${res.count} items).`);
+      else notify(res.error || "Summary logged as failed.", "error");
+      load();
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setSummaryBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <SectionHeading
+        title="Emails"
+        description="Configure Resend emails and delivery logs. Low-stock summaries also run daily at 08:30 IST."
+        action={<button type="button" className="admin-button admin-button--secondary" disabled={summaryBusy} onClick={sendLowStockSummary}>{summaryBusy ? "Sending…" : "Send low-stock summary"}</button>}
+      />
+
+      <div className="admin-overview-grid">
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Admin notify email</h3><p>Receives new order, cancel/return, and low stock emails</p></div></div>
+          <form className="admin-form-stack" onSubmit={(e) => { e.preventDefault(); saveSettings(adminNotifyEmail, emailToggles); }}>
+            <label className="admin-field">
+              ADMIN_NOTIFY_EMAIL override
+              <input type="email" value={adminNotifyEmail} onChange={(e) => setAdminNotifyEmail(e.target.value)} placeholder="admin@mitrashop.in" />
+            </label>
+            <div className="admin-modal__actions">
+              <button type="submit" className="admin-button admin-button--primary" disabled={saving}>{saving ? "Saving…" : "Save email"}</button>
+            </div>
+          </form>
+        </section>
+
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Email type toggles</h3><p>Turn transactional email types on or off. Event-level email switches under Notifications also apply.</p></div></div>
+          <DataTable
+            headers={["Email type", "Enabled"]}
+            rows={typeDefs.map((def) => (
+              <tr key={def.key}>
+                <td data-label="Email type"><strong>{def.label}</strong></td>
+                <td data-label="Enabled">
+                  <input type="checkbox" disabled={saving} checked={emailToggles[def.key] !== false} onChange={() => toggleType(def.key)} aria-label={def.label} />
+                </td>
+              </tr>
+            ))}
+          />
+        </section>
+      </div>
+
+      <section className="admin-panel" style={{ marginTop: "20px" }}>
+        <div className="admin-toolbar">
+          <select aria-label="Filter email status" value={statusFilter} onChange={(e) => { setPage(1); setStatusFilter(e.target.value); }}>
+            <option value="">All statuses</option>
+            <option value="sent">Sent</option>
+            <option value="failed">Failed</option>
+            <option value="skipped">Skipped</option>
+          </select>
+        </div>
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading email logs…</div> : (
+          <DataTable
+            headers={["Recipient", "Subject", "Type", "Status", "Time", "Action"]}
+            rows={items.map((item) => (
+              <tr key={item._id}>
+                <td data-label="Recipient"><strong>{item.to}</strong></td>
+                <td data-label="Subject">{item.subject}{item.error ? <small style={{ display: "block", color: "#b91c1c" }}>{item.error}</small> : null}</td>
+                <td data-label="Type">{item.type}</td>
+                <td data-label="Status"><StatusPill status={item.status} /></td>
+                <td data-label="Time">{dateText(item.lastAttemptAt || item.createdAt)}</td>
+                <td data-label="Action">
+                  {item.canResend ? (
+                    <button type="button" className="admin-inline-button" disabled={resendingId === item._id} onClick={() => resendEmail(item._id)}>
+                      {resendingId === item._id ? "Resending…" : "Resend"}
+                    </button>
+                  ) : item.status === "failed" && item.type === "password_reset" ? (
+                    <span title="Ask the customer to request a new reset code.">Request new code</span>
+                  ) : "—"}
+                </td>
+              </tr>
+            ))}
+            emptyText="No emails logged yet."
+          />
+        )}
+        {!loading && <div className="admin-pagination"><span>{total} log(s) · Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>Next</button></div></div>}
+      </section>
+    </>
+  );
+}
+
+function SeoPage({ notify }) {
+  const [settings, setSettings] = useState(createDefaultSeoSettings);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    api("/api/admin/seo")
+      .then(({ settings: loadedSettings }) => {
+        if (active) setSettings({ ...createDefaultSeoSettings(), ...loadedSettings });
+      })
+      .catch((loadError) => { if (active) setError(loadError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  function updatePage(path, field, value) {
+    setSettings((current) => ({
+      ...current,
+      pages: current.pages.map((page) => page.path === path ? { ...page, [field]: value } : page),
+    }));
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    const parsed = seoSettingsSchema.safeParse(settings);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message || "Check the SEO settings and try again.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const result = await api("/api/admin/seo", { method: "PUT", body: JSON.stringify(parsed.data) });
+      setSettings({ ...createDefaultSeoSettings(), ...result.settings });
+      notify("SEO settings saved.");
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) return <div className="admin-loading"><span className="admin-spinner" /> Loading SEO settings…</div>;
+
+  return (
+    <>
+      <SectionHeading title="SEO" description="Manage search metadata, social sharing defaults, analytics, and verification." />
+      {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
+      <form className="admin-form-stack" onSubmit={save}>
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Global settings</h3><p>Defaults apply when a page or article has no custom metadata.</p></div></div>
+          <div className="admin-form-grid seo-global-grid">
+            <label className="admin-field">Site title
+              <input maxLength="120" value={settings.siteTitle} onChange={(event) => setSettings((current) => ({ ...current, siteTitle: event.target.value }))} required />
+            </label>
+            <label className="admin-field">Default share image
+              <input maxLength="2048" value={settings.defaultShareImage} onChange={(event) => setSettings((current) => ({ ...current, defaultShareImage: event.target.value }))} placeholder="https://… or /image.png" />
+            </label>
+            <label className="admin-field admin-field--full">Default description
+              <textarea rows="3" maxLength="320" value={settings.defaultDescription} onChange={(event) => setSettings((current) => ({ ...current, defaultDescription: event.target.value }))} />
+              <small>{settings.defaultDescription.length}/320 characters</small>
+            </label>
+            <label className="admin-field">Google Analytics 4 Measurement ID
+              <input maxLength="30" value={settings.googleAnalyticsId} onChange={(event) => setSettings((current) => ({ ...current, googleAnalyticsId: event.target.value }))} placeholder="G-XXXXXXXXXX" />
+            </label>
+            <label className="admin-field">Google Search Console verification code
+              <input maxLength="256" value={settings.googleSearchConsoleCode} onChange={(event) => setSettings((current) => ({ ...current, googleSearchConsoleCode: event.target.value }))} placeholder="Verification content value" />
+            </label>
+          </div>
+        </section>
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Page metadata</h3><p>Leave a field empty to use its built-in page metadata.</p></div></div>
+          <div className="seo-page-list">
+            {settings.pages.map((page) => (
+              <details key={page.path} className="seo-page-item">
+                <summary>
+                  <span><strong>{page.label}</strong><small>{page.path}</small></span>
+                  {(!page.metaTitle || !page.metaDescription) && <span className="seo-missing-badge">Missing</span>}
+                </summary>
+                <div className="seo-page-item__fields">
+                  <label className="admin-field">Meta title
+                    <input maxLength="60" value={page.metaTitle} onChange={(event) => updatePage(page.path, "metaTitle", event.target.value)} />
+                    <small>{page.metaTitle.length}/60 characters</small>
+                  </label>
+                  <label className="admin-field">Meta description
+                    <textarea rows="3" maxLength="160" value={page.metaDescription} onChange={(event) => updatePage(page.path, "metaDescription", event.target.value)} />
+                    <small>{page.metaDescription.length}/160 characters</small>
+                  </label>
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+        <div className="admin-seo-save"><button type="submit" className="admin-button admin-button--primary" disabled={saving}>{saving ? "Saving…" : "Save SEO settings"}</button></div>
+      </form>
+    </>
+  );
+}
+
 export function AdminSection({ section }) {
   const [toast, setToast] = useState(null);
   const notify = (message, type = "success") => setToast({ message, type });
@@ -1561,6 +2268,9 @@ export function AdminSection({ section }) {
   else if (section === "articles") content = <ArticlesPage notify={notify} />;
   else if (section === "orders") content = <OrdersPage notify={notify} />;
   else if (section === "customers") content = <CustomersPage />;
+  else if (section === "notifications") content = <NotificationsPage notify={notify} />;
+  else if (section === "emails") content = <EmailsPage notify={notify} />;
+  else if (section === "seo") content = <SeoPage notify={notify} />;
   else if (section === "analytics") content = <AnalyticsPage />;
   else content = <DashboardPage />;
   return <>{content}<Toast toast={toast} dismiss={() => setToast(null)} /></>;

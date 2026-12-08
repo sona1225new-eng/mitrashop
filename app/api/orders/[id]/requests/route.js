@@ -2,6 +2,7 @@ import { z } from "zod";
 import { connectToDatabase } from "../../../../../src/lib/db.js";
 import { getCustomerSession } from "../../../../../src/lib/adminAuth.js";
 import { readJson, validationError } from "../../../../../src/lib/http.js";
+import { notifyCustomerOrderRequest } from "../../../../../src/lib/notifications.js";
 import Order from "../../../../../src/models/Order.js";
 
 const reasons = {
@@ -124,6 +125,7 @@ export async function POST(request, context) {
     if (!updatedOrder) {
       return Response.json({ error: "The order changed or a request already exists for a selected item." }, { status: 409 });
     }
+    await notifyCustomerOrderRequest(updatedOrder, orderRequest);
     return Response.json({ item: updatedOrder }, { status: 201 });
   } catch (error) {
     console.error("Customer order request could not be saved:", error);

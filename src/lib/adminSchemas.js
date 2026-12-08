@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SEO_PAGE_PATHS } from "./seoDefaults.js";
 
 const optionalText = z.string().trim().optional().default("");
 const imageList = z.array(z.string().trim().min(1).max(2048)).max(12).default([]);
@@ -7,6 +8,7 @@ const includedList = z.array(z.string().trim().min(1).max(120)).max(30).default(
 export const adminLoginSchema = z.object({
   email: z.string().trim().email().max(254),
   password: z.string().min(1).max(200),
+  recaptchaToken: z.string().nullable().optional(),
 });
 
 export const productSchema = z.object({
@@ -20,6 +22,8 @@ export const productSchema = z.object({
     z.number().finite().min(0).nullable(),
   ).default(null),
   stock: z.coerce.number().int().min(0),
+  lowStockThreshold: z.coerce.number().int().min(0).max(10000).default(5),
+  sku: z.string().trim().max(100).optional().default(""),
   category: z.string().trim().min(1),
   brand: optionalText,
   type: z.enum(["product", "project"]),
@@ -30,6 +34,30 @@ export const productSchema = z.object({
   rating: z.coerce.number().min(0).max(5).default(0),
   reviews: z.coerce.number().int().min(0).default(0),
   badge: optionalText,
+}).refine((value) => value.mrp === null || value.mrp >= value.price, {
+  message: "MRP must be equal to or higher than price.",
+  path: ["mrp"],
+});
+
+export const bulkImportRowSchema = z.object({
+  name: z.string().trim().min(2).max(180),
+  slug: z.string().trim().min(2).max(180).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  category: z.string().trim().min(1).max(180),
+  price: z.preprocess(
+    (value) => typeof value === "string" && !value.trim() ? Number.NaN : value,
+    z.coerce.number().finite().min(0),
+  ),
+  mrp: z.preprocess(
+    (value) => value === "" || value === undefined ? null : Number(value),
+    z.number().finite().min(0).nullable(),
+  ).default(null),
+  stock: z.preprocess(
+    (value) => typeof value === "string" && !value.trim() ? Number.NaN : value,
+    z.coerce.number().int().min(0).max(1000000),
+  ),
+  sku: z.string().trim().max(100).optional().default(""),
+  description: z.string().trim().max(50000).optional().default(""),
+  imageUrl: z.string().trim().max(2048).optional().default(""),
 }).refine((value) => value.mrp === null || value.mrp >= value.price, {
   message: "MRP must be equal to or higher than price.",
   path: ["mrp"],
@@ -52,8 +80,34 @@ export const articleSchema = z.object({
   excerpt: z.string().trim().max(600).default(""),
   content: z.string().trim().min(1).max(50000),
   coverImage: z.string().trim().max(2048).default(""),
+  metaTitle: z.string().trim().max(60).optional().default(""),
+  metaDescription: z.string().trim().max(160).optional().default(""),
+  focusKeyword: z.string().trim().max(100).optional().default(""),
+  shareImage: z.string().trim().max(2048).refine((value) => !value || /^(https?:\/\/|\/(?!\/))/i.test(value), "Use an absolute image URL or a site-relative path.").optional().default(""),
+  coverImageAlt: z.string().trim().max(200).optional().default(""),
   author: optionalText,
   status: z.enum(["draft", "published"]),
+});
+
+const seoPageSchema = z.object({
+  path: z.enum(SEO_PAGE_PATHS),
+  label: z.string().trim().min(1).max(60),
+  metaTitle: z.string().trim().max(60).optional().default(""),
+  metaDescription: z.string().trim().max(160).optional().default(""),
+});
+
+export const seoSettingsSchema = z.object({
+  siteTitle: z.string().trim().min(2).max(120),
+  defaultDescription: z.string().trim().max(320).default(""),
+  defaultShareImage: z.string().trim().max(2048).refine((value) => !value || /^(https?:\/\/|\/(?!\/))/i.test(value), "Use an absolute image URL or a site-relative path.").default(""),
+  googleAnalyticsId: z.string().trim().max(30).regex(/^(?:|G-[A-Z0-9]{6,20})$/i, "Enter a valid GA4 Measurement ID.").default(""),
+  googleSearchConsoleCode: z.string().trim().max(256).default(""),
+  pages: z.array(seoPageSchema).max(SEO_PAGE_PATHS.length).default([]),
+}).superRefine((settings, context) => {
+  const paths = settings.pages.map((page) => page.path);
+  if (new Set(paths).size !== paths.length) {
+    context.addIssue({ code: "custom", path: ["pages"], message: "Each page can only appear once." });
+  }
 });
 
 export const orderStatusSchema = z.object({

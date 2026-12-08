@@ -1,9 +1,14 @@
 import LandingPageTwo from "../../src/LandingPageTwo.jsx";
+import { buildMetadata, getSeoSettings } from "../../src/lib/seo.js";
 
-export const metadata = {
-  title: "Mitra Shop — Landing Page Two",
-  description: "Explore electronics, components, maker kits and tools at Mitra Shop.",
-};
+export async function generateMetadata() {
+  const settings = await getSeoSettings();
+  return buildMetadata({
+    settings,
+    path: "/landing-page-two",
+    description: settings.defaultDescription,
+  });
+}
 
 export default function LandingPageTwoPage() {
   return <LandingPageTwo />;

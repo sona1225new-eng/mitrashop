@@ -2,20 +2,24 @@ import "../styles.css";
 import "../landing-page-two.css";
 import "../shop-pages.css";
 import "../account-pages.css";
+import Script from "next/script";
+import { buildMetadata, getSeoSettings } from "../src/lib/seo.js";
 import { ShopStoreProvider } from "../src/ShopStore.jsx";
 import { AuthProvider } from "../src/AuthStore.jsx";
 import { StorefrontDataProvider } from "../src/StorefrontData.jsx";
 
-export const metadata = {
-  title: "Mitra Shop — Ideas into reality",
-  description: "Discover thoughtfully selected electronics, maker kits, and components at Mitra Shop.",
-};
+export async function generateMetadata() {
+  const settings = await getSeoSettings();
+  return buildMetadata({ settings, path: "/", description: settings.defaultDescription });
+}
 
 export const viewport = {
   themeColor: "#f8f6ff",
 };
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  const settings = await getSeoSettings();
+  const analyticsId = settings.googleAnalyticsId;
   return (
     <html lang="en">
       <head>
@@ -23,7 +27,17 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
       </head>
-      <body id="top"><ShopStoreProvider><AuthProvider><StorefrontDataProvider value={{ categories: [], products: [], error: "", loading: true }}>{children}</StorefrontDataProvider></AuthProvider></ShopStoreProvider></body>
+      <body id="top">
+        <ShopStoreProvider><AuthProvider><StorefrontDataProvider value={{ categories: [], products: [], error: "", loading: true }}>{children}</StorefrontDataProvider></AuthProvider></ShopStoreProvider>
+        {analyticsId && (
+          <>
+            <Script src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(analyticsId)}`} strategy="afterInteractive" />
+            <Script id="google-analytics" strategy="afterInteractive">
+              {`window.dataLayer = window.dataLayer || []; function gtag(){window.dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', ${JSON.stringify(analyticsId)});`}
+            </Script>
+          </>
+        )}
+      </body>
     </html>
   );
 }

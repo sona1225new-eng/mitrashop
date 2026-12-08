@@ -6,6 +6,8 @@ import Order from "../../../../src/models/Order.js";
 import { connectToDatabase } from "../../../../src/lib/db.js";
 import { createCustomerToken, adminCookieOptions } from "../../../../src/lib/adminAuth.js";
 import { readJson, validationError } from "../../../../src/lib/http.js";
+import { verifyRecaptcha } from "../../../../src/lib/recaptcha.js";
+import { notifyWelcomeCustomer } from "../../../../src/lib/notifications.js";
 
 const schema = z.discriminatedUnion("mode", [
   z.object({
@@ -14,11 +16,13 @@ const schema = z.discriminatedUnion("mode", [
     email: z.string().trim().email().max(254),
     mobile: z.string().trim().regex(/^\d{10}$/),
     password: z.string().min(6).max(200),
+    recaptchaToken: z.string().nullable().optional(),
   }),
   z.object({
     mode: z.literal("login"),
     identifier: z.string().trim().min(3).max(254),
     password: z.string().min(1).max(200),
+    recaptchaToken: z.string().nullable().optional(),
   }),
   z.object({
     mode: z.literal("legacy"),
@@ -26,6 +30,7 @@ const schema = z.discriminatedUnion("mode", [
     email: z.string().trim().email().max(254),
     mobile: z.string().trim().regex(/^\d{10}$/),
     password: z.string().min(1).max(200),
+    recaptchaToken: z.string().nullable().optional(),
   }),
 ]);
 
@@ -36,10 +41,22 @@ export async function POST(request) {
   if (bodyError) return Response.json({ error: bodyError }, { status: 400 });
   const parsed = schema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
+  if (parsed.data.mode === "signup" || parsed.data.mode === "login") {
+    const captcha = await verifyRecaptcha(parsed.data.recaptchaToken, parsed.data.mode);
+    if (!captcha.ok) return Response.json({ error: "Spam check failed" }, { status: 400 });
+  }
   try {
     await connectToDatabase();
     const input = parsed.data;
     let customer;
+    let legacyCustomer = null;
+    let welcomeLegacyCustomer = false;
+    if (input.mode === "legacy") {
+      legacyCustomer = await Customer.findOne({ email: input.email.toLowerCase() });
+      const captcha = await verifyRecaptcha(input.recaptchaToken, legacyCustomer?.passwordHash ? "login" : "signup");
+      if (!captcha.ok) return Response.json({ error: "Spam check failed" }, { status: 400 });
+    }
+
     if (input.mode === "signup") {
       customer = await Customer.findOne({ email: input.email.toLowerCase() });
       if (customer?.passwordHash) return Response.json({ error: "An account with this email already exists." }, { status: 409 });
@@ -56,8 +73,9 @@ export async function POST(request) {
           passwordHash: await bcrypt.hash(input.password, 12),
         });
       }
+      await notifyWelcomeCustomer(customer);
     } else if (input.mode === "legacy") {
-      customer = await Customer.findOne({ email: input.email.toLowerCase() });
+      customer = legacyCustomer;
       if (!customer) {
         customer = await Customer.create({
           fullName: input.fullName,
@@ -65,14 +83,17 @@ export async function POST(request) {
           mobile: input.mobile,
           passwordHash: await bcrypt.hash(input.password, 12),
         });
+        welcomeLegacyCustomer = true;
       } else if (!customer.passwordHash) {
         customer.fullName = input.fullName;
         customer.mobile = input.mobile;
         customer.passwordHash = await bcrypt.hash(input.password, 12);
         await customer.save();
+        welcomeLegacyCustomer = true;
       } else if (!await bcrypt.compare(input.password, customer.passwordHash)) {
         return Response.json({ error: "Customer credentials could not be synchronized." }, { status: 401 });
       }
+      if (welcomeLegacyCustomer) await notifyWelcomeCustomer(customer);
     } else {
       const identifier = input.identifier.toLowerCase();
       customer = await Customer.findOne(identifier.includes("@")

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
 import { useStorefrontData, productImageUrl } from "./StorefrontData.jsx";
+import { executeRecaptcha } from "./lib/useRecaptcha.js";
 
 const imageUrl = (image, width = 700) => productImageUrl(image, width, 82);
 
@@ -211,6 +212,9 @@ export function Header() {
   const { categories: catalogCategories } = useStorefrontData();
   const { user, isAuthenticated } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifItems, setNotifItems] = useState([]);
+  const [notifUnread, setNotifUnread] = useState(0);
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("");
   const [megaMenuOpen, setMegaMenuOpen] = useState(false);
@@ -219,7 +223,48 @@ export function Header() {
   const categoriesRef = useRef(null);
   const megaMenuRef = useRef(null);
   const moreRef = useRef(null);
+  const notifRef = useRef(null);
   const { cartCount, wishlistCount } = useShopStore();
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setNotifItems([]);
+      setNotifUnread(0);
+      return undefined;
+    }
+    let active = true;
+    const loadNotifications = () => {
+      fetch("/api/notifications", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active || !data) return;
+          setNotifItems(Array.isArray(data.items) ? data.items.slice(0, 10) : []);
+          setNotifUnread(Number(data.unreadCount) || 0);
+        })
+        .catch(() => {});
+    };
+    loadNotifications();
+    const timer = window.setInterval(loadNotifications, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticated]);
+
+  async function markAllNotificationsRead() {
+    if (!isAuthenticated) return;
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markAll: true }),
+      });
+      if (res.ok) {
+        setNotifItems((items) => items.map((item) => ({ ...item, isRead: true })));
+        setNotifUnread(0);
+      }
+    } catch {}
+  }
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
@@ -229,15 +274,19 @@ export function Header() {
       if (moreRef.current && !moreRef.current.contains(event.target)) {
         setMoreOpen(false);
       }
+      if (notifRef.current && !notifRef.current.contains(event.target)) {
+        setNotifOpen(false);
+      }
     };
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         setMegaMenuOpen(false);
         setMobileMenuOpen(false);
         setMoreOpen(false);
+        setNotifOpen(false);
       }
     };
-    if (megaMenuOpen || mobileMenuOpen || moreOpen) {
+    if (megaMenuOpen || mobileMenuOpen || moreOpen || notifOpen) {
       document.addEventListener("mousedown", handleOutsideClick);
       window.addEventListener("keydown", handleKeyDown);
     }
@@ -245,7 +294,7 @@ export function Header() {
       document.removeEventListener("mousedown", handleOutsideClick);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [megaMenuOpen, mobileMenuOpen, moreOpen]);
+  }, [megaMenuOpen, mobileMenuOpen, moreOpen, notifOpen]);
 
   return (
     <header className="l2-header">
@@ -268,7 +317,54 @@ export function Header() {
         </form>
         <div className="l2-header__actions">
           <label className="l2-location"><HeaderIcon name="location" /><select aria-label="Select location" defaultValue=""><option value="" disabled>Select Location</option><option>Delhi NCR</option><option>Mumbai</option><option>Bengaluru</option><option>Other location</option></select><HeaderIcon name="chevron" /></label>
-          <a className="l2-header-action l2-notification" href="#support" aria-label="Notifications"><HeaderIcon name="bell" /></a>
+          <div className="l2-notif-wrap" ref={notifRef}>
+            <button
+              type="button"
+              className="l2-header-action l2-notification"
+              aria-label={`Notifications${notifUnread > 0 ? `, ${notifUnread} unread` : ""}`}
+              aria-expanded={notifOpen}
+              onClick={() => setNotifOpen((open) => !open)}
+            >
+              <HeaderIcon name="bell" />
+              {notifUnread > 0 && <b className="l2-header-count">{notifUnread > 99 ? "99+" : notifUnread}</b>}
+            </button>
+            {notifOpen && (
+              <div className="l2-notif-dropdown" role="dialog" aria-label="Notifications">
+                <div className="l2-notif-dropdown__head">
+                  <strong>Notifications</strong>
+                  {isAuthenticated && notifUnread > 0 && (
+                    <button type="button" onClick={markAllNotificationsRead}>Mark all read</button>
+                  )}
+                </div>
+                {!isAuthenticated ? (
+                  <div className="l2-notif-dropdown__empty">
+                    <p>Sign in to view your order updates and alerts.</p>
+                    <a href="/login?redirect=/account?tab=notifications" onClick={() => setNotifOpen(false)}>Sign in</a>
+                  </div>
+                ) : notifItems.length === 0 ? (
+                  <div className="l2-notif-dropdown__empty">
+                    <p>No notifications yet.</p>
+                  </div>
+                ) : (
+                  <ul className="l2-notif-dropdown__list">
+                    {notifItems.map((item) => (
+                      <li key={item._id} className={item.isRead ? "" : "is-unread"}>
+                        <a href={item.link || "/account?tab=notifications"} onClick={() => setNotifOpen(false)}>
+                          <strong>{item.title}</strong>
+                          <span>{item.message}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {isAuthenticated && (
+                  <div className="l2-notif-dropdown__foot">
+                    <a href="/account?tab=notifications" onClick={() => setNotifOpen(false)}>View all</a>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <a className="l2-header-action" href="/wishlist" aria-label={`Wishlist, ${wishlistCount} ${wishlistCount === 1 ? "item" : "items"}`}><HeaderIcon name="heart" /><span>Wishlist</span>{wishlistCount > 0 && <b className="l2-header-count">{wishlistCount}</b>}</a>
           <a className="l2-header-action l2-cart" href="/cart" aria-label={`Cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`}><HeaderIcon name="cart" /><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</a>
           <div className="l2-more" ref={moreRef}>
@@ -635,6 +731,32 @@ function OurServices() {
 }
 
 function Services() {
+  const [contact, setContact] = useState({ name: "", email: "", subject: "", message: "" });
+  const [contactBusy, setContactBusy] = useState(false);
+  const [contactStatus, setContactStatus] = useState({ type: "", text: "" });
+
+  async function submitContact(event) {
+    event.preventDefault();
+    setContactBusy(true);
+    setContactStatus({ type: "", text: "" });
+    try {
+      const recaptchaToken = await executeRecaptcha("contact");
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...contact, recaptchaToken }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Could not send your message.");
+      setContact({ name: "", email: "", subject: "", message: "" });
+      setContactStatus({ type: "success", text: "Message sent! Our maker support team will reply soon." });
+    } catch (err) {
+      setContactStatus({ type: "error", text: err.message });
+    } finally {
+      setContactBusy(false);
+    }
+  }
+
   return (
     <section className="l2-services" id="support">
       <div className="l2-shell">
@@ -644,6 +766,28 @@ function Services() {
             <article key={number}><span>{number}</span><div><h3>{title}</h3><p>{text}</p></div></article>
           ))}
         </div>
+        <form className="l2-contact-card" onSubmit={submitContact}>
+          <div className="l2-contact-card__head">
+            <h3>Contact maker support</h3>
+            <p>Questions about components, kits, or bulk orders? Send us a note.</p>
+          </div>
+          {contactStatus.text && (
+            <p className={`l2-contact-status l2-contact-status--${contactStatus.type}`} role="status">
+              {contactStatus.text}
+            </p>
+          )}
+          <div className="l2-contact-card__grid">
+            <input type="text" placeholder="Your name" aria-label="Your name" value={contact.name} onChange={(e) => setContact((c) => ({ ...c, name: e.target.value }))} required minLength={2} />
+            <input type="email" placeholder="Email address" aria-label="Email address" value={contact.email} onChange={(e) => setContact((c) => ({ ...c, email: e.target.value }))} required />
+            <input type="text" placeholder="Subject" aria-label="Subject" value={contact.subject} onChange={(e) => setContact((c) => ({ ...c, subject: e.target.value }))} required minLength={2} />
+          </div>
+          <textarea rows={3} placeholder="How can we help with your build?" aria-label="Message" value={contact.message} onChange={(e) => setContact((c) => ({ ...c, message: e.target.value }))} required minLength={5} />
+          <div className="l2-contact-card__foot">
+            <button className="l2-button l2-button--primary" type="submit" disabled={contactBusy}>
+              {contactBusy ? "Sending..." : "Send message"} <Icon name="arrow" />
+            </button>
+          </div>
+        </form>
       </div>
     </section>
   );
@@ -757,6 +901,33 @@ function BlogsAndTutorials() {
 }
 
 export function Footer() {
+  const [newsletterEmail, setNewsletterEmail] = useState("");
+  const [newsletterBusy, setNewsletterBusy] = useState(false);
+  const [newsletterStatus, setNewsletterStatus] = useState({ type: "", text: "" });
+
+  async function submitNewsletter(event) {
+    event.preventDefault();
+    if (!newsletterEmail.trim()) return;
+    setNewsletterBusy(true);
+    setNewsletterStatus({ type: "", text: "" });
+    try {
+      const recaptchaToken = await executeRecaptcha("newsletter");
+      const response = await fetch("/api/newsletter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: newsletterEmail.trim(), recaptchaToken }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Could not subscribe.");
+      setNewsletterEmail("");
+      setNewsletterStatus({ type: "success", text: result.message || "Subscribed!" });
+    } catch (err) {
+      setNewsletterStatus({ type: "error", text: err.message });
+    } finally {
+      setNewsletterBusy(false);
+    }
+  }
+
   return (
     <footer className="l2-footer">
       <div className="l2-shell">
@@ -765,7 +936,7 @@ export function Footer() {
           <div><h3>Shop</h3><a href="#categories">Development Boards</a><a href="#categories">Components</a><a href="#categories">Sensors</a><a href="#categories">Robotics</a><a href="#categories">Tools & Equipment</a></div>
           <div><h3>Help</h3><a href="#support">Shipping</a><a href="#support">Returns</a><a href="#support">Track order</a><a href="#support">Contact us</a><a href="#support">FAQs</a></div>
           <div><h3>Company</h3><a href="#top">About Mitra Shop</a><a href="#tutorials">Project inspiration</a><a href="/blog">Journal</a><a href="#support">Privacy</a><a href="#support">Terms</a></div>
-          <div className="l2-footer__newsletter"><h3>Stay curious</h3><p>Get project ideas and occasional shop updates.</p><form onSubmit={(event) => event.preventDefault()}><input type="email" placeholder="Email address" aria-label="Email address" /><button type="submit" aria-label="Subscribe">→</button></form></div>
+          <div className="l2-footer__newsletter"><h3>Stay curious</h3><p>Get project ideas and occasional shop updates.</p><form onSubmit={submitNewsletter}><input type="email" placeholder="Email address" aria-label="Email address" value={newsletterEmail} onChange={(e) => setNewsletterEmail(e.target.value)} required /><button type="submit" aria-label="Subscribe" disabled={newsletterBusy}>→</button></form>{newsletterStatus.text && <small className={`l2-newsletter-msg l2-newsletter-msg--${newsletterStatus.type}`} role="status">{newsletterStatus.text}</small>}</div>
         </div>
         <div className="l2-footer__bottom"><span>© {new Date().getFullYear()} Mitra Shop. All rights reserved.</span><div><a href="#top">Instagram</a><a href="#top">YouTube</a><a href="#top">LinkedIn</a></div></div>
       </div>
@@ -1023,6 +1194,7 @@ export default function LandingPageTwo() {
       <main>
         <Hero />
         <CategorySection />
+        <ReadyMadeProjects />
         <FeaturedProducts />
         <OurServices />
         <Services />
@@ -1030,7 +1202,6 @@ export default function LandingPageTwo() {
         <PromoSlider />
         <BlogsAndTutorials />
         <ShoppingBenefits />
-        <ReadyMadeProjects />
         <FeaturedBrands />
       </main>
       <Footer />

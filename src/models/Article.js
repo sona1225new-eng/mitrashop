@@ -7,6 +7,11 @@ const articleSchema = new mongoose.Schema({
   excerpt: { type: String, default: "" },
   content: { type: String, required: true },
   coverImage: { type: String, default: "" },
+  metaTitle: { type: String, default: "", trim: true, maxlength: 60 },
+  metaDescription: { type: String, default: "", trim: true, maxlength: 160 },
+  focusKeyword: { type: String, default: "", trim: true, maxlength: 100 },
+  shareImage: { type: String, default: "", trim: true, maxlength: 2048 },
+  coverImageAlt: { type: String, default: "", trim: true, maxlength: 200 },
   author: { type: String, default: "" },
   status: { type: String, enum: ["draft", "published"], default: "draft" },
 }, { timestamps: true });

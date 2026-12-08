@@ -1,15 +1,14 @@
 import ShopPage from "../../../src/ShopPages.jsx";
 import { findCategoryBySlug, pdfCategories } from "../../../src/categoriesData.js";
 import { loadStorefrontCatalog } from "../../../src/lib/storefrontCatalog.js";
-
-const SITE_ORIGIN = "https://mitrashop-sigma.vercel.app";
+import { absoluteUrl, buildMetadata, getSeoSettings, serializeJsonLd } from "../../../src/lib/seo.js";
 
 function getCategoryPageData(slug) {
   const match = findCategoryBySlug(slug);
   const category = match?.category || pdfCategories[0];
   const pageCategory = match?.subcategory || category;
   const canonicalSlug = match?.subcategory?.slug || category.slug;
-  const canonical = `${SITE_ORIGIN}/category/${canonicalSlug}`;
+  const canonical = absoluteUrl(`/category/${canonicalSlug}`);
 
   return { match, category, pageCategory, canonical };
 }
@@ -29,17 +28,18 @@ function findCategoryInTree(categories, slug) {
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  const catalog = await loadStorefrontCatalog();
+  const [catalog, settings] = await Promise.all([loadStorefrontCatalog(), getSeoSettings()]);
   const match = findCategoryInTree(catalog.categories, slug);
   const fallback = getCategoryPageData(slug);
   const category = match?.category || fallback.category;
   const pageCategory = match?.pageCategory || fallback.pageCategory;
-  const canonical = `${SITE_ORIGIN}/category/${pageCategory.slug}`;
-  return {
-    title: `${pageCategory.name} — Mitra Shop`,
-    description: category.description,
-    alternates: { canonical },
-  };
+  return buildMetadata({
+    settings,
+    path: `/category/${pageCategory.slug}`,
+    title: pageCategory.name,
+    description: category.description || settings.defaultDescription,
+    image: pageCategory.image,
+  });
 }
 
 export default async function CategoryPage({ params }) {
@@ -49,15 +49,15 @@ export default async function CategoryPage({ params }) {
   const fallback = getCategoryPageData(slug);
   const category = match?.category || fallback.category;
   const pageCategory = match?.pageCategory || fallback.pageCategory;
-  const canonical = `${SITE_ORIGIN}/category/${pageCategory.slug}`;
+  const canonical = absoluteUrl(`/category/${pageCategory.slug}`);
   const isSubcategory = Boolean(match && match.pageCategory !== match.category) || Boolean(fallback.match?.subcategory);
   const breadcrumbItems = [
-    { name: "Home", url: `${SITE_ORIGIN}/landing-page-two` },
-    { name: "Shop", url: `${SITE_ORIGIN}/landing-page-two` },
+    { name: "Home", url: absoluteUrl("/landing-page-two") },
+    { name: "Shop", url: absoluteUrl("/landing-page-two") },
   ];
 
   if (isSubcategory) {
-    breadcrumbItems.push({ name: category.name, url: `${SITE_ORIGIN}/category/${category.slug}` });
+    breadcrumbItems.push({ name: category.name, url: absoluteUrl(`/category/${category.slug}`) });
   }
   breadcrumbItems.push({ name: pageCategory.name, url: canonical });
 
@@ -82,7 +82,7 @@ export default async function CategoryPage({ params }) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(structuredData) }}
       />
       <ShopPage type="category" slug={slug} />
     </>

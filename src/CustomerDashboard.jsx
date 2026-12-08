@@ -9,6 +9,7 @@ import { productImageUrl } from "./StorefrontData.jsx";
 const TABS = [
   { id: "overview", label: "Overview" },
   { id: "orders", label: "My Orders" },
+  { id: "notifications", label: "Notifications" },
   { id: "addresses", label: "Addresses and Location" },
   { id: "profile", label: "Profile" },
 ];
@@ -553,6 +554,48 @@ export default function CustomerDashboard() {
   const [databaseOrders, setDatabaseOrders] = useState(null);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [ordersError, setOrdersError] = useState("");
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const requestedTab = new URLSearchParams(window.location.search).get("tab");
+    if (requestedTab && TABS.some((t) => t.id === requestedTab)) {
+      setActiveTab(requestedTab);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || !isAuthenticated) return undefined;
+    let active = true;
+    const loadNotifs = () => {
+      setNotificationsLoading((prev) => prev && notifications.length === 0);
+      fetch("/api/notifications", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (active && data) setNotifications(Array.isArray(data.items) ? data.items : []);
+        })
+        .catch(() => {})
+        .finally(() => { if (active) setNotificationsLoading(false); });
+    };
+    setNotificationsLoading(true);
+    loadNotifs();
+    const timer = window.setInterval(loadNotifs, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [hydrated, isAuthenticated]);
+
+  async function markNotificationRead(id) {
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(id ? { id } : { markAll: true }),
+      });
+      if (res.ok) {
+        setNotifications((items) => items.map((item) => (!id || item._id === id ? { ...item, isRead: true } : item)));
+      }
+    } catch {}
+  }
   const [addressError, setAddressError] = useState("");
 
   useEffect(() => {
@@ -1018,6 +1061,66 @@ export default function CustomerDashboard() {
                     {passwordMessage && <p className="account-form-message" role="status">{passwordMessage}</p>}
                     <div className="account-form-actions"><button type="submit" className="account-button" aria-label="Update account password">Update password</button></div>
                   </form>
+                </div>
+              )}
+
+              {activeTab === "notifications" && (
+                <div className="account-section">
+                  <header className="account-page-heading">
+                    <div><h1>Notifications</h1><p>Order updates, status changes, refunds, and store announcements.</p></div>
+                    {notifications.some((item) => !item.isRead) && (
+                      <button type="button" className="account-button account-button-secondary" onClick={() => markNotificationRead(null)}>
+                        Mark all read
+                      </button>
+                    )}
+                  </header>
+                  {notificationsLoading && notifications.length === 0 ? (
+                    <section className="account-card account-empty"><p>Loading notifications…</p></section>
+                  ) : notifications.length === 0 ? (
+                    <section className="account-card account-empty">
+                      <h2>No notifications yet</h2>
+                      <p>Updates about your orders and requests will appear here.</p>
+                    </section>
+                  ) : (
+                    <div className="account-order-list">
+                      {notifications.map((item) => (
+                        <article
+                          className="account-card"
+                          key={item._id}
+                          style={{
+                            padding: "16px 18px",
+                            borderColor: item.isRead ? "#e8e2f2" : "#6526c7",
+                            background: item.isRead ? "#fff" : "#faf7ff",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: "14px",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+                            <strong style={{ display: "block", color: "#211a31", fontSize: "14.5px" }}>{item.title}</strong>
+                            <p style={{ margin: "4px 0 4px", color: "#5c536d", fontSize: "13px" }}>{item.message}</p>
+                            <small style={{ color: "#8a809c", fontSize: "11.5px" }}>{formatDate(item.createdAt)}</small>
+                          </div>
+                          <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                            {!item.isRead && (
+                              <button
+                                type="button"
+                                className="account-button account-button-secondary"
+                                onClick={() => markNotificationRead(item._id)}
+                              >
+                                Mark read
+                              </button>
+                            )}
+                            {item.link && (
+                              <a className="account-button" href={item.link}>Open</a>
+                            )}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </section>

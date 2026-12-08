@@ -3,6 +3,9 @@ import mongoose from "mongoose";
 import { connectToDatabase } from "../../../src/lib/db.js";
 import { getCustomerSession } from "../../../src/lib/adminAuth.js";
 import { readJson, validationError } from "../../../src/lib/http.js";
+import { verifyRecaptcha } from "../../../src/lib/recaptcha.js";
+import { notifyAdminLowStock, notifyOrderPlaced } from "../../../src/lib/notifications.js";
+import { getLowStockAlertTransition } from "../../../src/lib/stockAlerts.js";
 import Customer from "../../../src/models/Customer.js";
 import Order from "../../../src/models/Order.js";
 import Product from "../../../src/models/Product.js";
@@ -34,6 +37,7 @@ const checkoutSchema = z.object({
     label: z.string().trim().max(100),
   }),
   couponCode: z.string().trim().max(40).optional().default(""),
+  recaptchaToken: z.string().nullable().optional(),
 });
 
 export async function POST(request) {
@@ -41,6 +45,11 @@ export async function POST(request) {
   if (bodyError) return Response.json({ error: bodyError }, { status: 400 });
   const parsed = checkoutSchema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
+
+  const captcha = await verifyRecaptcha(parsed.data.recaptchaToken, "checkout");
+  if (!captcha.ok) {
+    return Response.json({ error: "Spam check failed" }, { status: 400 });
+  }
 
   try {
     await connectToDatabase();
@@ -53,8 +62,10 @@ export async function POST(request) {
     const slugs = [...new Set(input.items.map((item) => item.id))];
     const session = await mongoose.startSession();
     let order;
+    let lowStockTransitions = [];
     try {
       await session.withTransaction(async () => {
+        lowStockTransitions = [];
         const products = await Product.find({ slug: { $in: slugs }, status: "published" })
           .populate("category", "name")
           .session(session)
@@ -75,13 +86,21 @@ export async function POST(request) {
             total: product.price * item.quantity,
           };
         });
+        const requestedBySlug = new Map();
         for (const item of items) {
+          requestedBySlug.set(item.id, (requestedBySlug.get(item.id) || 0) + item.quantity);
+        }
+        for (const [slug, quantity] of requestedBySlug) {
+          const product = productBySlug.get(slug);
           const stockUpdate = await Product.updateOne(
-            { _id: item.product, stock: { $gte: item.quantity } },
-            { $inc: { stock: -item.quantity } },
+            { _id: product._id, stock: { $gte: quantity } },
+            { $inc: { stock: -quantity } },
             { session },
           );
-          if (!stockUpdate.modifiedCount) throw new Error(`${item.name} does not have enough stock.`);
+          if (!stockUpdate.modifiedCount) throw new Error(`${product.name} does not have enough stock.`);
+
+          const alert = getLowStockAlertTransition(product, quantity);
+          if (alert) lowStockTransitions.push(alert);
         }
         const subtotal = items.reduce((sum, item) => sum + item.total, 0);
         const couponCode = input.couponCode.toUpperCase();
@@ -116,6 +135,12 @@ export async function POST(request) {
       });
     } finally {
       await session.endSession();
+    }
+    await notifyOrderPlaced(order);
+    try {
+      await Promise.all(lowStockTransitions.map((product) => notifyAdminLowStock(product)));
+    } catch (stockNotifError) {
+      console.error("Low stock notification check failed:", stockNotifError);
     }
     return Response.json({ order }, { status: 201 });
   } catch (error) {

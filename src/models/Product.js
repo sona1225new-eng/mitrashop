@@ -8,6 +8,8 @@ const productSchema = new mongoose.Schema({
   price: { type: Number, required: true, min: 0 },
   mrp: { type: Number, default: null, min: 0 },
   stock: { type: Number, default: 0, min: 0 },
+  lowStockThreshold: { type: Number, default: 5, min: 0, max: 10000 },
+  sku: { type: String, trim: true, default: "", maxlength: 100 },
   category: { type: mongoose.Schema.Types.ObjectId, ref: "Category", default: null },
   brand: { type: String, default: "" },
   type: { type: String, enum: ["product", "project"], default: "product" },
@@ -22,5 +24,6 @@ const productSchema = new mongoose.Schema({
 
 productSchema.index({ name: "text", slug: "text", brand: "text" });
 productSchema.index({ category: 1, status: 1, type: 1 });
+productSchema.index({ sku: 1 }, { partialFilterExpression: { sku: { $type: "string", $gt: "" } } });
 
 export default mongoose.models.Product || mongoose.model("Product", productSchema);

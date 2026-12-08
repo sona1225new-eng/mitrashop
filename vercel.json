@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/low-stock-summary",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}

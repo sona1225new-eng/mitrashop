@@ -7,6 +7,7 @@ import { adminCookieOptions, createAdminToken } from "../../../../../src/lib/adm
 import { connectToDatabase } from "../../../../../src/lib/db.js";
 import { adminLoginSchema } from "../../../../../src/lib/adminSchemas.js";
 import { readJson, validationError } from "../../../../../src/lib/http.js";
+import { verifyRecaptcha } from "../../../../../src/lib/recaptcha.js";
 
 const LOCK_MS = 15 * 60 * 1000;
 
@@ -15,6 +16,11 @@ export async function POST(request) {
   if (bodyError) return Response.json({ error: bodyError }, { status: 400 });
   const parsed = adminLoginSchema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
+
+  const captcha = await verifyRecaptcha(parsed.data.recaptchaToken, "admin_login");
+  if (!captcha.ok) {
+    return Response.json({ error: "Spam check failed" }, { status: 400 });
+  }
 
   try {
     await connectToDatabase();

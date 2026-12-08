@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useAuth } from "./AuthStore.jsx";
+import { executeRecaptcha } from "./lib/useRecaptcha.js";
 
 function EyeIcon({ open }) {
   return open ? (
@@ -105,7 +106,8 @@ export default function LoginPage({ initialMode = "login" }) {
     if (Object.keys(nextErrors).length > 0) return;
 
     setSubmitting(true);
-    const result = await login({ identifier: idVal, password: loginPassword, remember: rememberMe });
+    const recaptchaToken = await executeRecaptcha("login");
+    const result = await login({ identifier: idVal, password: loginPassword, remember: rememberMe, recaptchaToken });
     setSubmitting(false);
 
     if (!result.ok) {
@@ -144,11 +146,13 @@ export default function LoginPage({ initialMode = "login" }) {
     if (Object.keys(nextErrors).length > 0) return;
 
     setSubmitting(true);
+    const recaptchaToken = await executeRecaptcha("signup");
     const result = await signup({
       fullName: fullName.trim(),
       email: email.trim(),
       mobile: mobileDigits,
       password: signupPassword,
+      recaptchaToken,
     });
     setSubmitting(false);
 
@@ -161,14 +165,56 @@ export default function LoginPage({ initialMode = "login" }) {
     router.replace(getSafeRedirect());
   };
 
-  const handleForgotLookup = (e) => {
+  const handleForgotLookup = async (e) => {
     e.preventDefault();
     if (!forgotIdentifier.trim()) {
       setErrors({ forgotIdentifier: "Enter your registered email or mobile number." });
       return;
     }
     setErrors({});
-    setBanner({ type: "error", text: "Password reset is unavailable. Please contact customer support." });
+    setSubmitting(true);
+    try {
+      if (resetStage === "lookup") {
+        const res = await fetch("/api/customer/password/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ step: "request", identifier: forgotIdentifier.trim() }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Could not send reset email.");
+        setResetStage("verify");
+        setBanner({ type: "success", text: data.message || "Reset code sent to your email." });
+      } else {
+        if (!enteredCode.trim() || newResetPassword.length < 6) {
+          setErrors({
+            enteredCode: !enteredCode.trim() ? "Enter the 6-digit code from your email." : "",
+            newResetPassword: newResetPassword.length < 6 ? "Password must be at least 6 characters." : "",
+          });
+          return;
+        }
+        const res = await fetch("/api/customer/password/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            step: "confirm",
+            identifier: forgotIdentifier.trim(),
+            code: enteredCode.trim(),
+            newPassword: newResetPassword,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Could not reset password.");
+        setResetStage("lookup");
+        setEnteredCode("");
+        setNewResetPassword("");
+        setMode("login");
+        setBanner({ type: "success", text: data.message || "Password reset successful. Please sign in." });
+      }
+    } catch (err) {
+      setBanner({ type: "error", text: err.message });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const strength = passwordStrength(signupPassword);
@@ -479,8 +525,36 @@ export default function LoginPage({ initialMode = "login" }) {
                     />
                     {errors.forgotIdentifier && <span className="auth-error">{errors.forgotIdentifier}</span>}
                   </div>
-                  <button type="submit" className="shop-button shop-button--primary auth-submit">
-                    Check reset options
+                  {resetStage === "verify" && (
+                    <>
+                      <div className="auth-field">
+                        <label htmlFor="forgot-code">Verification Code</label>
+                        <input
+                          id="forgot-code"
+                          type="text"
+                          value={enteredCode}
+                          onChange={(e) => setEnteredCode(e.target.value)}
+                          placeholder="Enter 6-digit code"
+                          className={errors.enteredCode ? "has-error" : ""}
+                        />
+                        {errors.enteredCode && <span className="auth-error">{errors.enteredCode}</span>}
+                      </div>
+                      <div className="auth-field">
+                        <label htmlFor="forgot-new-pw">New Password</label>
+                        <input
+                          id="forgot-new-pw"
+                          type="password"
+                          value={newResetPassword}
+                          onChange={(e) => setNewResetPassword(e.target.value)}
+                          placeholder="At least 6 characters"
+                          className={errors.newResetPassword ? "has-error" : ""}
+                        />
+                        {errors.newResetPassword && <span className="auth-error">{errors.newResetPassword}</span>}
+                      </div>
+                    </>
+                  )}
+                  <button type="submit" className="shop-button shop-button--primary auth-submit" disabled={submitting}>
+                    {submitting ? "Please wait..." : resetStage === "lookup" ? "Send reset code" : "Reset password"}
                   </button>
                 </form>
               )}

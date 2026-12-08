@@ -105,12 +105,12 @@ export function AuthProvider({ children }) {
     addressesLoading,
     addressesError,
 
-    async login({ identifier, password }) {
+    async login({ identifier, password, recaptchaToken = null }) {
       try {
         const response = await fetch("/api/customer/auth", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "login", identifier, password }),
+          body: JSON.stringify({ mode: "login", identifier, password, recaptchaToken }),
         });
         const result = await readResponse(response);
         authRequestVersion.current += 1;
@@ -123,12 +123,12 @@ export function AuthProvider({ children }) {
       }
     },
 
-    async signup({ fullName, email, mobile, password }) {
+    async signup({ fullName, email, mobile, password, recaptchaToken = null }) {
       try {
         const response = await fetch("/api/customer/auth", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "signup", fullName, email, mobile, password }),
+          body: JSON.stringify({ mode: "signup", fullName, email, mobile, password, recaptchaToken }),
         });
         const result = await readResponse(response);
         authRequestVersion.current += 1;

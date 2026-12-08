@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireAdminApi } from "../../../../../../../src/lib/adminAuth.js";
 import { connectToDatabase } from "../../../../../../../src/lib/db.js";
 import { databaseError, readJson, validationError } from "../../../../../../../src/lib/http.js";
+import { notifyAdminOrderRequestUpdate } from "../../../../../../../src/lib/notifications.js";
 import Order from "../../../../../../../src/models/Order.js";
 
 const requestStatusSchema = z.object({
@@ -51,6 +52,7 @@ export async function PATCH(request, context) {
       note: parsed.data.note,
     });
     await order.save();
+    await notifyAdminOrderRequestUpdate(order, orderRequest);
     return Response.json({ item: order });
   } catch (error) {
     return databaseError(error);

@@ -6,6 +6,7 @@ import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
 import { productImageUrl } from "./StorefrontData.jsx";
+import { executeRecaptcha } from "./lib/useRecaptcha.js";
 
 const imageUrl = (image, width = 400) => productImageUrl(image, width, 82);
 
@@ -290,6 +291,7 @@ export default function CheckoutPage() {
         });
       }
 
+      const recaptchaToken = await executeRecaptcha("checkout");
       response = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -310,6 +312,7 @@ export default function CheckoutPage() {
                 : "Debit / Credit Card",
           },
           couponCode: appliedCoupon?.code || "",
+          recaptchaToken,
         }),
       });
       const result = await response.json();

@@ -3,6 +3,7 @@ import { requireAdminApi } from "../../../../../src/lib/adminAuth.js";
 import { connectToDatabase } from "../../../../../src/lib/db.js";
 import { orderStatusSchema } from "../../../../../src/lib/adminSchemas.js";
 import { databaseError, readJson, validationError } from "../../../../../src/lib/http.js";
+import { notifyOrderStatusChange } from "../../../../../src/lib/notifications.js";
 import Order from "../../../../../src/models/Order.js";
 
 export async function GET(request, context) {
@@ -53,6 +54,7 @@ export async function PATCH(request, context) {
         order.cancelledAt = changedAt;
       }
       await order.save();
+      await notifyOrderStatusChange(order, parsed.data.status, parsed.data.note);
     }
     return Response.json({ item: order });
   } catch (error) {

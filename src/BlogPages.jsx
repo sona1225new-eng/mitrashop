@@ -21,7 +21,7 @@ function ArticleCard({ article }) {
   return (
     <article className="journal-card">
       <Link href={`/blog/${article.slug}`} className="journal-card__image">
-        <img src={article.coverImage || fallbackImage} alt="" loading="lazy" />
+        <img src={article.coverImage || fallbackImage} alt={article.coverImageAlt || article.title || ""} loading="lazy" />
       </Link>
       <div className="journal-card__body">
         <span className="journal-card__type">{article.type === "tutorial" ? "TUTORIAL" : "BLOG"}</span>
@@ -135,7 +135,7 @@ export function BlogArticlePage({ slug }) {
           ) : (
             <article className="journal-article">
               <header><span className="journal-card__type">{article.type === "tutorial" ? "TUTORIAL" : "BLOG"}</span><h1>{article.title}</h1>{article.excerpt && <p>{article.excerpt}</p>}<small>By {article.author || "Mitra Shop"}{article.createdAt ? ` · ${dateText(article.createdAt)}` : ""}</small></header>
-              {article.coverImage && <img className="journal-article__cover" src={article.coverImage} alt="" />}
+              {article.coverImage && <img className="journal-article__cover" src={article.coverImage} alt={article.coverImageAlt || article.title} />}
               <div ref={articleContentRef} className="journal-article__content" onClick={copyArticleCode} dangerouslySetInnerHTML={{ __html: article.content }} />
               <Link className="journal-back-link" href="/blog">← Back to all articles</Link>
             </article>

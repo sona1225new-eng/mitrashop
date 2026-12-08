@@ -21,11 +21,17 @@ export async function GET(request) {
     if (start) start.setUTCHours(0, 0, 0, 0);
     const dateFilter = start ? { createdAt: { $gte: start, $lte: now } } : {};
     const eligibleFilter = { ...dateFilter, status: { $ne: "Cancelled" } };
+    const lowStockFilter = {
+      status: "published",
+      type: "product",
+      stock: { $gt: 0 },
+      $expr: { $lte: ["$stock", { $ifNull: ["$lowStockThreshold", 5] }] },
+    };
     const [revenueResult, orderCount, pendingOrders, lowStock, outOfStock, newCustomers, salesSeries, statusBreakdown, topProducts, lowStockItems, latestOrders] = await Promise.all([
       Order.aggregate([{ $match: eligibleFilter }, { $group: { _id: null, gross: { $sum: "$total" }, count: { $sum: 1 } } }]),
       Order.countDocuments(dateFilter),
       Order.countDocuments({ ...(start ? { createdAt: { $gte: start, $lte: now } } : {}), status: { $nin: ["Delivered", "Cancelled"] } }),
-      Product.countDocuments({ stock: { $gt: 0, $lt: 5 }, status: "published", type: "product" }),
+      Product.countDocuments(lowStockFilter),
       Product.countDocuments({ stock: 0, status: "published", type: "product" }),
       Customer.countDocuments(start ? { createdAt: { $gte: start, $lte: now } } : {}),
       Order.aggregate([
@@ -49,8 +55,8 @@ export async function GET(request) {
         { $sort: { quantity: -1, revenue: -1 } },
         { $limit: 5 },
       ]),
-      Product.find({ stock: { $lt: 5 }, status: "published", type: "product" })
-        .select("name slug stock status")
+      Product.find(lowStockFilter)
+        .select("name slug stock lowStockThreshold status")
         .sort({ stock: 1, name: 1 })
         .limit(8)
         .lean(),

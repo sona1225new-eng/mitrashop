@@ -56,6 +56,7 @@ export const getStorefrontCatalog = cache(async () => {
       description: product.description || "",
       image,
       images: product.images || [],
+      sku: product.sku || "",
       price: product.price,
       oldPrice: product.mrp || undefined,
       mrp: product.mrp || undefined,

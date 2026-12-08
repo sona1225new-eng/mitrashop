@@ -23,7 +23,7 @@ Recent work ne `src/CustomerDashboard.jsx` ko ek compact customer-account experi
 
 Mitra Shop electronics, components, development boards aur maker kits browse karne ke liye storefront hai; audience makers, learners aur electronics hobbyists hain. `app/admin/` isi project ka e-commerce admin panel hai. Purana DPS school dashboard is app ka hissa nahi hai.
 
-Category route mein canonical origin `https://mitrashop-sigma.vercel.app` configured hai. **TODO: confirm ki yeh deployment abhi live hai aur iska domain sahi hai.**
+Canonical, Open Graph, and Twitter URLs use `NEXT_PUBLIC_SITE_URL`; if it is unset the app falls back to `https://mitrashop-sigma.vercel.app`.
 
 ## 2. Tech stack
 
@@ -66,6 +66,7 @@ Required values in `.env.local` (never commit that file):
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Initial admin account for `npm run seed`; password must be at least 12 characters. |
 | `ADMIN_JWT_SECRET` | At least 32 characters; signs admin/customer session cookies. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed admin image uploads (optional until uploads are used). |
+| `NEXT_PUBLIC_SITE_URL` | Public site origin used for canonical links, social metadata, `robots.txt`, and `sitemap.xml`. |
 
 Seed script existing product/category records ko slug ke basis par duplicate kiye bina insert karta hai; existing catalog records overwrite nahi hote. It also creates/refreshes the configured admin password hash.
 
@@ -116,7 +117,7 @@ The former DPS school dashboard is not restored or used by these routes.
 | `/admin/login` | `app/admin/login/page.jsx` | Admin-only email/password sign-in with throttling. |
 
 Admin server APIs `/api/admin/*` require the admin JWT cookie; unauthenticated API requests return 401.
-`/admin/articles` mein blog ya tutorial draft/publish, edit, filter aur delete kar sakte hain. Article editor paragraph/headings, text styling, lists, alignment, links, tables, horizontal rules, inline/code blocks, image URL insertion aur signed Cloudinary image uploads support karta hai. Published article HTML server par sanitize hota hai aur homepage journal/tutorial sections aur public `/blog` pages mein render hota hai; drafts public API se expose nahi hote.
+`/admin/articles` mein blog ya tutorial draft/publish, edit, filter aur delete kar sakte hain. Article editor paragraph/headings, text styling, lists, alignment, links, tables, horizontal rules, inline/code blocks, image URL insertion, signed Cloudinary image uploads, and article SEO fields support karta hai. Admin → SEO mein page/global metadata, GA4, and Search Console verification manage hote hain. Published article HTML server par sanitize hota hai aur homepage journal/tutorial sections aur public `/blog` pages mein render hota hai; drafts public API se expose nahi hote.
 
 ### Category routing aur fill-in
 
@@ -177,7 +178,7 @@ Leaf-only visual changes ke liye `LeafCategoryListing.jsx`, `ListingProductCard.
 1. Vercel mein repository connect karke Next.js project root repository root rakhein; `dashboard/` ko storefront root na banayein.
 2. `npm run build` locally pass karayein, phir Vercel deployment build verify karein.
 3. Configure `MONGODB_URI`, optional `MONGODB_DB` (defaults to `mitrashop`), `ADMIN_JWT_SECRET`, and `ADMIN_EMAIL`/`ADMIN_PASSWORD`; Cloudinary variables image upload ke liye hain.
-4. Domain badle to `app/category/[slug]/page.jsx` ke canonical `SITE_ORIGIN` ko bhi update karein.
+4. Configure `NEXT_PUBLIC_SITE_URL` to the canonical public origin before deployment.
 
 **TODO: confirm** Vercel project/root/build settings aur configured live domain. `dashboard/` ko separately deploy karna padega; uske Mongo/env setup ko storefront deployment se alag rakhein.
 
