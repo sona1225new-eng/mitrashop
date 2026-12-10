@@ -1,9 +1,11 @@
 import { requireAdminApi } from "../../../../src/lib/adminAuth.js";
 import { connectToDatabase } from "../../../../src/lib/db.js";
+import { clearIntegrationSettingsCache } from "../../../../src/lib/integrations.js";
 import { revalidateStorefront } from "../../../../src/lib/revalidateStorefront.js";
 import { seoSettingsSchema } from "../../../../src/lib/adminSchemas.js";
 import { databaseError, readJson, validationError } from "../../../../src/lib/http.js";
 import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "../../../../src/lib/seoDefaults.js";
+import IntegrationSettings from "../../../../src/models/IntegrationSettings.js";
 import SeoSettings from "../../../../src/models/SeoSettings.js";
 
 export async function GET() {
@@ -48,11 +50,29 @@ export async function PUT(request) {
   };
   try {
     await connectToDatabase();
+    const stored = await SeoSettings.findOne({ key: "global" })
+      .select("googleAnalyticsId googleSearchConsoleCode")
+      .lean();
     const item = await SeoSettings.findOneAndUpdate(
       { key: "global" },
       { $set: settings, $setOnInsert: { key: "global" } },
       { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
     ).lean();
+    const integrationUpdate = {};
+    if (stored?.googleAnalyticsId !== settings.googleAnalyticsId) {
+      integrationUpdate["providers.googleAnalytics.updatedAt"] = new Date();
+    }
+    if (stored?.googleSearchConsoleCode !== settings.googleSearchConsoleCode) {
+      integrationUpdate["providers.searchConsole.updatedAt"] = new Date();
+    }
+    if (Object.keys(integrationUpdate).length) {
+      await IntegrationSettings.findOneAndUpdate(
+        { key: "global" },
+        { $set: integrationUpdate },
+        { upsert: true, new: true },
+      );
+    }
+    clearIntegrationSettingsCache();
     revalidateStorefront();
     return Response.json({ settings: item });
   } catch (error) {

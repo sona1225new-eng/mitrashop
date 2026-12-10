@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import { v2 as cloudinary } from "cloudinary";
 import { getCustomerSession } from "../../../../src/lib/adminAuth.js";
 import { connectToDatabase } from "../../../../src/lib/db.js";
+import { getIntegrationProvider } from "../../../../src/lib/integrations.js";
+import { databaseError } from "../../../../src/lib/http.js";
 import Order from "../../../../src/models/Order.js";
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -17,8 +19,17 @@ export async function POST(request) {
     return Response.json({ error: "Choose an image up to 5 MB." }, { status: 413 });
   }
 
-  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
-  if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
+  let integration;
+  try {
+    integration = await getIntegrationProvider("cloudinary");
+  } catch (error) {
+    return databaseError(error);
+  }
+  if (!integration.enabled) {
+    return Response.json({ error: "Cloudinary is disabled in Admin Integrations." }, { status: 503 });
+  }
+  const { cloudName, apiKey, apiSecret } = integration.values;
+  if (!cloudName || !apiKey || !apiSecret) {
     return Response.json({ error: "Photo uploads are not configured." }, { status: 503 });
   }
 
@@ -46,9 +57,9 @@ export async function POST(request) {
     }
 
     cloudinary.config({
-      cloud_name: CLOUDINARY_CLOUD_NAME,
-      api_key: CLOUDINARY_API_KEY,
-      api_secret: CLOUDINARY_API_SECRET,
+      cloud_name: cloudName,
+      api_key: apiKey,
+      api_secret: apiSecret,
     });
     const bytes = Buffer.from(await photo.arrayBuffer());
     const result = await new Promise((resolve, reject) => {
@@ -60,7 +71,7 @@ export async function POST(request) {
     if (!result?.secure_url) throw new Error("Image upload did not return a secure URL.");
     return Response.json({ photo: result.secure_url }, { status: 201 });
   } catch (error) {
-    console.error("Customer order request photo upload failed:", error);
+    console.error("Customer order request photo upload failed:", error?.name || "Unexpected error");
     return Response.json({ error: error.message || "Photo upload failed." }, { status: 503 });
   }
 }

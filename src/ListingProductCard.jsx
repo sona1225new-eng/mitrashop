@@ -3,21 +3,23 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useShopStore } from "./ShopStore.jsx";
+import { getProductStockLimit } from "./lib/cartStock.js";
 import { productImageUrl } from "./StorefrontData.jsx";
 
 const imageUrl = (image) => productImageUrl(image, 720, 85);
 const money = (amount) => `₹${amount.toLocaleString("en-IN")}`;
 
 export default function ListingProductCard({ product, alsoIn }) {
-  const { addToCart, toggleWishlist, wishlist } = useShopStore();
+  const { addToCart, getCartQuantity, toggleWishlist, wishlist } = useShopStore();
   const [imageUnavailable, setImageUnavailable] = useState(!product.image);
   const saved = wishlist.some((item) => item.id === product.id);
+  const cartQuantity = getCartQuantity(product.id);
   const discount = product.oldPrice
     ? Math.round((1 - product.price / product.oldPrice) * 100)
     : null;
   const savings = product.oldPrice ? product.oldPrice - product.price : null;
   const rating = Number(product.rating) || 0;
-  const inStock = product.inStock !== false;
+  const inStock = getProductStockLimit(product) !== 0;
 
   const handleButtonClick = (event, action) => {
     event.preventDefault();
@@ -70,6 +72,7 @@ export default function ListingProductCard({ product, alsoIn }) {
           {product.oldPrice && <del>{money(product.oldPrice)}</del>}
           {savings > 0 && <small>Save {money(savings)}</small>}
         </span>
+        {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
         <button
           className="listing-product-card__add"
           type="button"

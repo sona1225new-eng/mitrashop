@@ -6,7 +6,7 @@ import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
 import { productImageUrl } from "./StorefrontData.jsx";
-import { executeRecaptcha } from "./lib/useRecaptcha.js";
+import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 
 const imageUrl = (image, width = 400) => productImageUrl(image, width, 82);
 
@@ -291,8 +291,7 @@ export default function CheckoutPage() {
         });
       }
 
-      const recaptchaToken = await executeRecaptcha("checkout");
-      response = await fetch("/api/orders", {
+      const captchaSubmission = await submitWithRecaptcha("checkout", (recaptchaToken) => fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -314,8 +313,9 @@ export default function CheckoutPage() {
           couponCode: appliedCoupon?.code || "",
           recaptchaToken,
         }),
-      });
-      const result = await response.json();
+      }));
+      response = captchaSubmission.response;
+      const result = captchaSubmission.data;
       if (!response.ok) throw new Error(result.error || "Could not save your order.");
       const savedOrder = result.order;
       const orderRecord = {
@@ -1100,7 +1100,7 @@ export default function CheckoutPage() {
                     disabled={isSubmitting}
                     className="shop-button shop-button--primary checkout-submit-btn"
                   >
-                    {isSubmitting ? "Processing Order..." : `Place Order • ${money(grandTotal)}`}
+                    {isSubmitting ? "Loading..." : `Place Order • ${money(grandTotal)}`}
                   </button>
 
                   <div className="checkout-security-notes">
@@ -1123,7 +1123,7 @@ export default function CheckoutPage() {
                 disabled={isSubmitting}
                 className="shop-button shop-button--primary checkout-mobile-sticky-bar__btn"
               >
-                {isSubmitting ? "Processing..." : "Place order"}
+                {isSubmitting ? "Loading..." : "Place order"}
               </button>
             </div>
           </form>

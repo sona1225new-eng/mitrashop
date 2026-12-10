@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Footer, Header } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
+import { getProductStockLimit } from "./lib/cartStock.js";
 import { pdfCategories, findCategoryBySlug } from "./categoriesData.js";
 import { findCatalogCategoryMatch, productImageUrl, useStorefrontData } from "./StorefrontData.jsx";
 import CategoryLanding from "./CategoryLanding.jsx";
@@ -44,8 +45,9 @@ function EmptyState({ icon, title, text, action, href }) {
 }
 
 function CompactProductCard({ product }) {
-  const { toggleWishlist, wishlist } = useShopStore();
+  const { getCartQuantity, toggleWishlist, wishlist } = useShopStore();
   const saved = wishlist.some((item) => item.id === product.id);
+  const cartQuantity = getCartQuantity(product.id);
 
   return (
     <article className="shop-recommendation-card">
@@ -62,6 +64,7 @@ function CompactProductCard({ product }) {
         <span>{product.brand || brandFor(product)}</span>
         <h3><Link href={`/product/${product.id}`}>{product.name}</Link></h3>
         <strong>{money(product.price)}</strong>
+        {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
       </div>
     </article>
   );
@@ -72,9 +75,12 @@ function ProductSectionHeading({ eyebrow, title }) {
 }
 
 function ProductCard({ product, categoryListing = false }) {
-  const { addToCart, toggleWishlist, wishlist } = useShopStore();
+  const { addToCart, getCartQuantity, toggleWishlist, wishlist } = useShopStore();
   const [imageUnavailable, setImageUnavailable] = useState(!product.image);
   const saved = wishlist.some((item) => item.id === product.id);
+  const cartQuantity = getCartQuantity(product.id);
+  const stockLimit = getProductStockLimit(product);
+  const inStock = stockLimit === null || stockLimit > 0;
   const discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : null;
   const savings = product.oldPrice ? product.oldPrice - product.price : null;
   const rating = Number(product.rating) || 4;
@@ -89,8 +95,8 @@ function ProductCard({ product, categoryListing = false }) {
             : <img src={imageUrl(product.image, 560)} alt={product.name} loading="lazy" onError={() => setImageUnavailable(true)} />}
         </Link>
         {discount && <span className="shop-discount">−{discount}%</span>}
-        <span className="shop-instock-badge">
-          <i /> In Stock
+        <span className={`shop-instock-badge${inStock ? "" : " is-unavailable"}`}>
+          <i /> {inStock ? "In Stock" : "Out of Stock"}
         </span>
         <button
           className={`shop-heart${saved ? " is-saved" : ""}`}
@@ -129,7 +135,8 @@ function ProductCard({ product, categoryListing = false }) {
           {product.oldPrice && <del className="shop-card-old-price">{money(product.oldPrice)}</del>}
           {savings && <span className="shop-card-savings">Save {money(savings)}</span>}
         </div>
-        <button className="shop-card-atc-btn" type="button" onClick={() => addToCart(product)}>
+        {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
+        <button className="shop-card-atc-btn" type="button" disabled={!inStock} onClick={() => addToCart(product)}>
           🛒 Add to Cart
         </button>
         <Link className="shop-card-details-link" href={`/product/${product.id}`}>View Details</Link>
@@ -139,11 +146,25 @@ function ProductCard({ product, categoryListing = false }) {
 }
 
 function CartPage() {
-  const { cart, setQuantity, removeFromCart, moveToWishlist, moveToCart, wishlist } = useShopStore();
+  const { cart, setQuantity, removeFromCart, moveToWishlist, moveToCart, wishlist, showToast } = useShopStore();
+  const { products: storefrontProducts, loading: catalogLoading, isFallback } = useStorefrontData();
+  const productsById = useMemo(() => new Map(storefrontProducts.map((product) => [product.id, product])), [storefrontProducts]);
   const [couponInput, setCouponInput] = useState("");
   const [couponApplied, setCouponApplied] = useState(false);
   const [couponMessage, setCouponMessage] = useState("");
-  const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  useEffect(() => {
+    if (catalogLoading || isFallback) return;
+    for (const { product, quantity } of cart) {
+      const currentProduct = productsById.get(product.id);
+      if (currentProduct) {
+        setQuantity(product.id, quantity, currentProduct);
+      } else {
+        removeFromCart(product.id);
+        showToast(`${product.name} is no longer available and was removed from your cart.`);
+      }
+    }
+  }, [cart, catalogLoading, isFallback, productsById, removeFromCart, setQuantity, showToast]);
+  const subtotal = cart.reduce((sum, item) => sum + (productsById.get(item.product.id)?.price ?? item.product.price) * item.quantity, 0);
   const discount = couponApplied ? Math.round(subtotal * 0.1) : 0;
   const shipping = subtotal - discount >= 1999 || subtotal === 0 ? 0 : 99;
   const total = subtotal - discount + shipping;
@@ -166,11 +187,13 @@ function CartPage() {
         <div className="shop-cart-layout">
           <section className="shop-cart-items" aria-label="Cart items">
             {cart.map(({ product, quantity }) => {
-              const saved = wishlist.some((item) => item.id === product.id);
+              const currentProduct = productsById.get(product.id) || product;
+              const saved = wishlist.some((item) => item.id === currentProduct.id);
+              const stockLimit = getProductStockLimit(currentProduct);
               return <article className="shop-cart-item" key={product.id}>
-                <a className="shop-cart-item__image" href={`/product/${product.id}`}><img src={imageUrl(product.image, 360)} alt={product.name} /></a>
-                <div className="shop-cart-item__info"><span className="shop-product-category">{product.category}</span><h2><a href={`/product/${product.id}`}>{product.name}</a></h2><p>Variant: Standard <span>·</span> <b className="shop-stock shop-stock--inline"><i /> In stock</b></p><div className="shop-cart-item__actions"><div className="shop-quantity"><button aria-label={`Decrease ${product.name} quantity`} disabled={quantity <= 1} onClick={() => setQuantity(product.id, quantity - 1)}>−</button><span>{quantity}</span><button aria-label={`Increase ${product.name} quantity`} onClick={() => setQuantity(product.id, quantity + 1)}>+</button></div><button className="shop-inline-action" onClick={() => moveToWishlist(product)}>{saved ? "♡ Saved for later" : "♡ Save for later"}</button><button className="shop-inline-action shop-inline-action--muted" onClick={() => removeFromCart(product.id)}>Remove</button></div></div>
-                <strong className="shop-cart-item__price">{money(product.price * quantity)}</strong>
+                <a className="shop-cart-item__image" href={`/product/${currentProduct.id}`}><img src={imageUrl(currentProduct.image, 360)} alt={currentProduct.name} /></a>
+                <div className="shop-cart-item__info"><span className="shop-product-category">{currentProduct.category}</span><h2><a href={`/product/${currentProduct.id}`}>{currentProduct.name}</a></h2><p>Variant: Standard <span>·</span> <b className={`shop-stock shop-stock--inline${stockLimit === 0 ? " is-unavailable" : ""}`}><i /> {stockLimit === 0 ? "Out of stock" : "In stock"}</b></p><div className="shop-cart-item__actions"><div className="shop-quantity"><button type="button" aria-label={`Decrease ${currentProduct.name} quantity`} disabled={quantity <= 1} onClick={() => setQuantity(currentProduct.id, quantity - 1, currentProduct)}>−</button><span>{quantity}</span><button type="button" aria-label={`Increase ${currentProduct.name} quantity`} disabled={catalogLoading} onClick={() => setQuantity(currentProduct.id, quantity + 1, currentProduct)}>+</button></div><button className="shop-inline-action" type="button" onClick={() => moveToWishlist(currentProduct)}>{saved ? "♡ Saved for later" : "♡ Save for later"}</button><button className="shop-inline-action shop-inline-action--muted" type="button" onClick={() => removeFromCart(currentProduct.id)}>Remove</button></div></div>
+                <strong className="shop-cart-item__price">{money(currentProduct.price * quantity)}</strong>
               </article>;
             })}
             <a href="/landing-page-two" className="shop-continue">← Continue shopping</a>
@@ -525,10 +548,10 @@ function CategoryPage({ slug }) {
 }
 
 function ProductPage({ slug }) {
-  const { products: allProducts, loading } = useStorefrontData();
+  const { products: allProducts, loading, isFallback } = useStorefrontData();
   const router = useRouter();
   const product = allProducts.find((item) => item.id === slug);
-  const { addToCart, toggleWishlist, wishlist } = useShopStore();
+  const { addToCart, getCartQuantity, showToast, toggleWishlist, wishlist } = useShopStore();
   const [activeImage, setActiveImage] = useState(0);
   const [recent, setRecent] = useState([]);
   const [zoomOpen, setZoomOpen] = useState(false);
@@ -539,10 +562,14 @@ function ProductPage({ slug }) {
   const [pincode, setPincode] = useState("");
   const [pincodeMessage, setPincodeMessage] = useState("");
   const [shareMessage, setShareMessage] = useState("");
+  const [views, setViews] = useState(0);
   const [imageLoading, setImageLoading] = useState(true);
   const [imageFailed, setImageFailed] = useState(false);
   const galleryColumnRef = useRef(null);
   const touchStartX = useRef(null);
+  const viewRequestStarted = useRef("");
+  const cartQuantity = getCartQuantity(product?.id || "");
+  const stockLimit = getProductStockLimit(product);
   const gallery = product
     ? [...new Set([product.image, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean))]
     : [];
@@ -557,6 +584,7 @@ function ProductPage({ slug }) {
   const baseUnavailable = product && (
     product.available === false
     || product.inStock === false
+    || stockLimit === 0
     || inventory === 0
     || product.availability === "out_of_stock"
   );
@@ -582,6 +610,20 @@ function ProductPage({ slug }) {
       console.error("Could not update recently viewed products.", error);
     }
   }, [product]);
+
+  useEffect(() => {
+    if (!product) return;
+    setViews(Number(product.views) || 0);
+    if (loading || isFallback || product.type === "project" || viewRequestStarted.current === product.id) return;
+    viewRequestStarted.current = product.id;
+    fetch(`/api/products/${encodeURIComponent(product.slug || product.id)}/views`, { method: "POST" })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not record product view.");
+        if (typeof result.views === "number") setViews(result.views);
+      })
+      .catch((error) => console.error("Could not record product view.", error));
+  }, [product?.id, loading, isFallback]);
 
   useEffect(() => {
     const header = document.querySelector(".l2-header");
@@ -699,6 +741,15 @@ function ProductPage({ slug }) {
     addToCart(product, quantity);
     window.setTimeout(() => router.push("/cart"), 50);
   };
+  const increasePurchaseQuantity = () => {
+    const available = stockLimit === null ? Infinity : Math.max(0, stockLimit - cartQuantity);
+    const remaining = Math.max(0, available - quantity);
+    if (remaining === 0) {
+      showToast(`Only ${remaining} left.`);
+      return;
+    }
+    setQuantity((value) => Math.min(value + 1, available));
+  };
   const reviewTabContent = (
     <>
       <div className="shop-product-review-summary">
@@ -801,6 +852,7 @@ function ProductPage({ slug }) {
               <span className={`shop-product-stock${unavailable ? " is-unavailable" : !hasStockData ? " is-unknown" : ""}`}><i />{stockLabel}</span>
             </div>
             <h1>{product.name}</h1>
+            {product.type !== "project" && <div className="shop-product-counts"><small>{views.toLocaleString("en-IN")} views</small>{cartQuantity > 0 && <small>In cart: {cartQuantity}</small>}</div>}
             <div className="shop-product-rating"><span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span><strong>{rating ? rating.toFixed(1) : "—"}</strong><a href="#product-information-panel" onClick={() => setActiveTab("reviews")}>{reviewCount} reviews</a><small>SKU: {product.sku || "Not listed"}</small></div>
             <div className="shop-product-price-card">
               <div className="shop-product-price-card__main">
@@ -834,7 +886,7 @@ function ProductPage({ slug }) {
             <div className="shop-product-quantity" aria-label="Quantity selector">
               <button type="button" aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantity((value) => Math.max(1, value - 1))}>−</button>
               <span aria-live="polite">{quantity}</span>
-              <button type="button" aria-label="Increase quantity" onClick={() => setQuantity((value) => value + 1)}>+</button>
+              <button type="button" aria-label="Increase quantity" onClick={increasePurchaseQuantity}>+</button>
             </div>
             <button className="shop-product-outline-action" type="button" aria-pressed={saved} onClick={() => toggleWishlist(product)}>{saved ? "♥ Saved" : "♡ Wishlist"}</button>
             <button className={`shop-product-outline-action${compareSelected ? " is-selected" : ""}`} type="button" aria-pressed={compareSelected} onClick={() => setCompareSelected((selected) => !selected)}>{compareSelected ? "✓ Compared" : "⇄ Compare"}</button>

@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { addCartProduct, getCartQuantity, normalizeCart, setCartItemQuantity } from "./lib/cartStock.js";
 
 const ShopStoreContext = createContext(null);
 const CART_KEY = "mitra-shop-cart";
@@ -16,20 +17,6 @@ function readStoredItems(key) {
   }
 }
 
-function normalizeCart(items) {
-  if (!Array.isArray(items)) return [];
-  const cartByProduct = new Map();
-  items.forEach((item) => {
-    if (!item?.product?.id || !Number.isInteger(item.quantity) || item.quantity <= 0) return;
-    const existing = cartByProduct.get(item.product.id);
-    cartByProduct.set(item.product.id, {
-      product: item.product,
-      quantity: item.quantity + (existing?.quantity || 0),
-    });
-  });
-  return [...cartByProduct.values()];
-}
-
 function normalizeWishlist(items) {
   if (!Array.isArray(items)) return [];
   return items.filter((product, index) => product?.id && items.findIndex((item) => item?.id === product.id) === index);
@@ -40,19 +27,24 @@ export function ShopStoreProvider({ children }) {
   const [wishlist, setWishlist] = useState([]);
   const [hydrated, setHydrated] = useState(false);
   const [toast, setToast] = useState("");
+  const cartRef = useRef([]);
+  const updateCart = useCallback((items) => {
+    cartRef.current = items;
+    setCart(items);
+  }, []);
 
   useEffect(() => {
     const storedCart = readStoredItems(CART_KEY);
     const storedWishlist = readStoredItems(WISHLIST_KEY);
-    setCart(normalizeCart(storedCart));
+    updateCart(normalizeCart(storedCart));
     setWishlist(normalizeWishlist(storedWishlist));
     setHydrated(true);
-  }, []);
+  }, [updateCart]);
 
   useEffect(() => {
     const syncStoredItems = (event) => {
       if (event.key === CART_KEY) {
-        setCart(normalizeCart(readStoredItems(CART_KEY)));
+        updateCart(normalizeCart(readStoredItems(CART_KEY)));
       }
       if (event.key === WISHLIST_KEY) {
         setWishlist(normalizeWishlist(readStoredItems(WISHLIST_KEY)));
@@ -60,7 +52,7 @@ export function ShopStoreProvider({ children }) {
     };
     window.addEventListener("storage", syncStoredItems);
     return () => window.removeEventListener("storage", syncStoredItems);
-  }, []);
+  }, [updateCart]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -84,22 +76,24 @@ export function ShopStoreProvider({ children }) {
     wishlist,
     cartCount: cart.reduce((total, item) => total + item.quantity, 0),
     wishlistCount: wishlist.length,
+    getCartQuantity(productId) {
+      return getCartQuantity(cart, productId);
+    },
     showToast: setToast,
     addToCart(product, quantity = 1) {
-      setCart((items) => {
-        const existing = items.find((item) => item.product.id === product.id);
-        return existing
-          ? items.map((item) => item.product.id === product.id ? { ...item, quantity: item.quantity + quantity } : item)
-          : [...items, { product, quantity }];
-      });
-      setToast(`${product.name} added to your cart.`);
+      const result = addCartProduct(cartRef.current, product, quantity);
+      updateCart(result.items);
+      setToast(result.limited ? `Only ${result.available ?? 0} left.` : `${product.name} added to your cart.`);
+      return result.added;
     },
-    setQuantity(productId, quantity) {
-      setCart((items) => items.map((item) => item.product.id === productId ? { ...item, quantity: Math.max(1, quantity) } : item));
+    setQuantity(productId, quantity, currentProduct) {
+      const result = setCartItemQuantity(cartRef.current, productId, quantity, currentProduct);
+      updateCart(result.items);
+      if (result.limited) setToast(`Only ${result.available ?? 0} left.`);
     },
     removeFromCart(productId) {
-      const item = cart.find((entry) => entry.product.id === productId);
-      setCart((items) => items.filter((entry) => entry.product.id !== productId));
+      const item = cartRef.current.find((entry) => entry.product.id === productId);
+      updateCart(cartRef.current.filter((entry) => entry.product.id !== productId));
       if (item) setToast(`${item.product.name} removed from your cart.`);
     },
     toggleWishlist(product) {
@@ -115,24 +109,22 @@ export function ShopStoreProvider({ children }) {
       if (product) setToast(`${product.name} removed from your wishlist.`);
     },
     moveToCart(product) {
-      setCart((items) => {
-        const existing = items.find((item) => item.product.id === product.id);
-        return existing
-          ? items.map((item) => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
-          : [...items, { product, quantity: 1 }];
-      });
-      setWishlist((items) => items.filter((item) => item.id !== product.id));
-      setToast(`${product.name} moved to your cart.`);
+      const result = addCartProduct(cartRef.current, product);
+      updateCart(result.items);
+      if (result.added > 0) setWishlist((items) => items.filter((item) => item.id !== product.id));
+      setToast(result.limited
+        ? `Only ${result.available ?? 0} left.`
+        : `${product.name} moved to your cart.`);
     },
     moveToWishlist(product) {
-      setCart((items) => items.filter((item) => item.product.id !== product.id));
+      updateCart(cartRef.current.filter((item) => item.product.id !== product.id));
       setWishlist((items) => items.some((item) => item.id === product.id) ? items : [...items, product]);
       setToast(`${product.name} saved for later.`);
     },
     clearCart() {
-      setCart([]);
+      updateCart([]);
     },
-  }), [cart, wishlist]);
+  }), [cart, wishlist, updateCart]);
 
   return (
     <ShopStoreContext.Provider value={value}>

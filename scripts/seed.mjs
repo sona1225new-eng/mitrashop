@@ -5,6 +5,7 @@ import { products } from "../src/catalogData.js";
 import { connectToDatabase } from "../src/lib/db.js";
 import Category from "../src/models/Category.js";
 import Product from "../src/models/Product.js";
+import ProductSlugRedirect from "../src/models/ProductSlugRedirect.js";
 import Admin from "../src/models/Admin.js";
 
 const uri = process.env.MONGODB_URI;
@@ -67,6 +68,7 @@ try {
   collectMemberships(pdfCategories);
 
   const projectCategory = categoryBySlug.get(readyMadeProjectsCategory.slug);
+  let skippedRedirectedProjects = 0;
   const flatProducts = [
     ...products.featured.map((item) => ({ ...item, featured: true })),
     ...products.recommended.map((item) => ({ ...item, featured: false })),
@@ -75,6 +77,10 @@ try {
   ];
   for (const item of flatProducts) {
     const isProject = item.category === "Ready-made Projects";
+    if (isProject && await ProductSlugRedirect.exists({ oldSlug: item.slug || item.id })) {
+      skippedRedirectedProjects += 1;
+      continue;
+    }
     let category = isProject ? projectCategory : categoryBySlug.get(memberships.get(item.id)?.slug);
     if (!category && !isProject) {
       const byLabel = {
@@ -123,7 +129,7 @@ try {
   if (adminEmail !== "aapka-email@example.com") {
     await Admin.deleteOne({ email: "aapka-email@example.com" });
   }
-  console.log(`Seed complete: ${categoryBySlug.size} categories, ${flatProducts.length} catalog products, admin ${adminEmail}.`);
+  console.log(`Seed complete: ${categoryBySlug.size} categories, ${flatProducts.length - skippedRedirectedProjects} catalog products, ${skippedRedirectedProjects} redirected projects skipped, admin ${adminEmail}.`);
 } finally {
   await mongoose.disconnect();
 }

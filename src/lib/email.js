@@ -1,6 +1,8 @@
 import { Resend } from "resend";
 import EmailLog from "../models/EmailLog.js";
 import NotificationSettings, { DEFAULT_NOTIFICATION_EVENTS } from "../models/NotificationSettings.js";
+import { getIntegrationProvider } from "./integrations.js";
+import { isEmailEventEnabled } from "./notificationSettings.js";
 
 export const EMAIL_TYPE_DEFINITIONS = [
   { key: "welcome", label: "Welcome email", eventKey: "new_customer" },
@@ -78,16 +80,22 @@ export async function sendEmail({ to, subject, html, type, storeHtml = true, log
     }
 
     const settings = await getEmailSettings();
-    if (settings.emailToggles[type] === false || settings.eventEmailToggles[type] === false) {
+    if (!isEmailEventEnabled(settings, type)) {
       const error = "Email type or its event is disabled in Admin settings.";
       if (!logId) await saveAttempt("skipped", error);
       return { ok: true, skipped: true, error };
     }
 
-    const apiKey = process.env.RESEND_API_KEY;
-    const from = process.env.EMAIL_FROM;
+    const integration = await getIntegrationProvider("resend");
+    if (!integration.enabled) {
+      const error = "Resend is disabled in Admin Integrations.";
+      await saveAttempt("skipped", error);
+      return { ok: true, skipped: true, error };
+    }
+    const apiKey = integration.values.apiKey;
+    const from = integration.values.from;
     if (!apiKey || !from) {
-      const error = !apiKey ? "RESEND_API_KEY is not configured." : "EMAIL_FROM is not configured.";
+      const error = !apiKey ? "Resend API key is not configured." : "Resend from address is not configured.";
       await saveAttempt("failed", error);
       return { ok: false, error };
     }

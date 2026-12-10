@@ -70,6 +70,7 @@ export const getStorefrontCatalog = cache(async () => {
       status: product.status,
       rating: String(product.rating || 0),
       reviews: product.reviews || 0,
+      views: product.views || 0,
       badge: product.badge || "",
     };
   });

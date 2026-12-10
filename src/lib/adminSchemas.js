@@ -42,7 +42,9 @@ export const productSchema = z.object({
 export const bulkImportRowSchema = z.object({
   name: z.string().trim().min(2).max(180),
   slug: z.string().trim().min(2).max(180).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-  category: z.string().trim().min(1).max(180),
+  categoryId: z.string().trim().max(64).optional().default(""),
+  categoryName: z.string().trim().max(180).optional().default(""),
+  category: z.string().trim().max(180).optional().default(""),
   price: z.preprocess(
     (value) => typeof value === "string" && !value.trim() ? Number.NaN : value,
     z.coerce.number().finite().min(0),
@@ -56,11 +58,16 @@ export const bulkImportRowSchema = z.object({
     z.coerce.number().int().min(0).max(1000000),
   ),
   sku: z.string().trim().max(100).optional().default(""),
+  status: z.preprocess(
+    (value) => value === "" || value === undefined ? undefined : value,
+    z.enum(["draft", "published"]).optional(),
+  ),
   description: z.string().trim().max(50000).optional().default(""),
   imageUrl: z.string().trim().max(2048).optional().default(""),
-}).refine((value) => value.mrp === null || value.mrp >= value.price, {
-  message: "MRP must be equal to or higher than price.",
-  path: ["mrp"],
+}).superRefine((value, context) => {
+  if (value.mrp !== null && value.mrp < value.price) {
+    context.addIssue({ code: "custom", path: ["mrp"], message: "MRP must be equal to or higher than price." });
+  }
 });
 
 export const categorySchema = z.object({

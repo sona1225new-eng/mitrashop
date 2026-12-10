@@ -1,4 +1,6 @@
 import ShopPage from "../../../src/ShopPages.jsx";
+import { permanentRedirect } from "next/navigation";
+import { resolveProjectSlugRedirect } from "../../../src/lib/projectSlugAvailability.js";
 import { loadStorefrontCatalog } from "../../../src/lib/storefrontCatalog.js";
 import { absoluteUrl, buildMetadata, getSeoSettings, serializeJsonLd } from "../../../src/lib/seo.js";
 
@@ -19,6 +21,10 @@ export default async function ProductPage({ params }) {
   const { slug } = await params;
   const catalog = await loadStorefrontCatalog();
   const product = catalog.products.find((item) => item.slug === slug);
+  if (!product && !catalog.error) {
+    const redirectSlug = await resolveProjectSlugRedirect(slug);
+    if (redirectSlug) permanentRedirect(`/product/${redirectSlug}`);
+  }
   const structuredData = product ? {
     "@context": "https://schema.org",
     "@type": "Product",

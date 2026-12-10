@@ -1,5 +1,5 @@
-import { AdminSection } from "../../../../src/AdminWorkspace.jsx";
+import { redirect } from "next/navigation";
 
 export default function SeoAdminPage() {
-  return <AdminSection section="seo" />;
+  redirect("/admin/settings/seo");
 }

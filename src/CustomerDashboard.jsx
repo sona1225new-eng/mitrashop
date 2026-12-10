@@ -876,7 +876,11 @@ export default function CustomerDashboard() {
           <div className="account-layout">
             <aside className="account-sidebar">
               <div className="account-identity">
-                <span className="account-avatar" aria-hidden="true">{user.fullName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span>
+                <span className="account-avatar" aria-hidden="true">
+                  {user.profilePhotoUrl
+                    ? <img src={user.profilePhotoUrl} alt="" referrerPolicy="no-referrer" />
+                    : user.fullName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+                </span>
                 <div><strong>{user.fullName}</strong><span>{user.email}</span></div>
               </div>
               <nav className="account-sidebar-tabs" aria-label="Account sections">{navButtons()}</nav>
@@ -1154,7 +1158,8 @@ function AccountStyles() {
       .account-sidebar, .account-card { background: #fff; border: 1px solid #e8e2f2; border-radius: 12px; }
       .account-sidebar { padding: 18px; position: sticky; top: 96px; }
       .account-identity { display: flex; align-items: center; gap: 12px; padding: 4px 2px 18px; border-bottom: 1px solid #eee9f5; }
-      .account-avatar { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; background: linear-gradient(135deg,#7c3aed,#4c1d95); }
+      .account-avatar { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; color: #fff; font-weight: 800; background: linear-gradient(135deg,#7c3aed,#4c1d95); }
+      .account-avatar img { width: 100%; height: 100%; object-fit: cover; }
       .account-identity div { min-width: 0; display: grid; gap: 2px; }
       .account-identity strong, .account-identity span:not(.account-avatar) { overflow-wrap: anywhere; }
       .account-identity span:not(.account-avatar) { color: #70677f; font-size: 12px; }

@@ -16,7 +16,9 @@ export function createDefaultSeoSettings() {
     defaultDescription: "Discover thoughtfully selected electronics, maker kits, and components at Mitra Shop.",
     defaultShareImage: "",
     googleAnalyticsId: "",
+    googleAnalyticsEnabled: true,
     googleSearchConsoleCode: "",
+    googleSearchConsoleEnabled: true,
     pages: SEO_PAGE_DEFINITIONS.map((page) => ({ ...page, metaTitle: "", metaDescription: "" })),
   };
 }

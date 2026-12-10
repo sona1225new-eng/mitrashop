@@ -1,5 +1,5 @@
-import { AdminSection } from "../../../../src/AdminWorkspace.jsx";
+import { redirect } from "next/navigation";
 
 export default function AdminNotificationsPage() {
-  return <AdminSection section="notifications" />;
+  redirect("/admin/settings/notifications");
 }

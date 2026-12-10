@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useAuth } from "./AuthStore.jsx";
-import { executeRecaptcha } from "./lib/useRecaptcha.js";
 
 function EyeIcon({ open }) {
   return open ? (
@@ -52,6 +51,7 @@ export default function LoginPage({ initialMode = "login" }) {
   const [banner, setBanner] = useState({ type: "", text: "" });
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [googleSignInEnabled, setGoogleSignInEnabled] = useState(false);
 
   // Login state
   const [loginIdentifier, setLoginIdentifier] = useState("");
@@ -78,11 +78,67 @@ export default function LoginPage({ initialMode = "login" }) {
     }
   }, [hydrated, isAuthenticated, router]);
 
+  useEffect(() => {
+    let active = true;
+    fetch("/api/integrations/public", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load sign-in options.");
+        return result;
+      })
+      .then((result) => {
+        if (active) setGoogleSignInEnabled(Boolean(result.googleSignIn?.enabled));
+      })
+      .catch((error) => {
+        console.error("Could not load Google Sign-In availability:", error.message);
+        if (active) setGoogleSignInEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const googleError = url.searchParams.get("googleError");
+    if (!googleError) return;
+    const messages = {
+      account: "This Google account could not be linked. Sign in with your existing method or contact support.",
+      cancelled: "Google sign-in was cancelled. You can try again or use your email.",
+      disabled: "Google Sign-In is currently disabled. Please use your email and password.",
+      failed: "Google sign-in could not be completed. Please try again.",
+      state: "Google sign-in expired or could not be verified. Please try again.",
+    };
+    setBanner({ type: "error", text: messages[googleError] || messages.failed });
+    url.searchParams.delete("googleError");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, []);
+
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setErrors({});
     setBanner({ type: "", text: "" });
   };
+
+  const handleGoogleSignIn = () => {
+    const redirect = encodeURIComponent(getSafeRedirect());
+    window.location.assign(`/api/customer/auth/google?redirect=${redirect}`);
+  };
+
+  const googleSignInButton = googleSignInEnabled ? (
+    <div className="auth-google-area">
+      <button type="button" className="auth-google-button" onClick={handleGoogleSignIn}>
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11c-.5 2.5-2 4.6-4.2 6v5.1h6.8c4-3.7 6-8.7 6-14.8Z" />
+          <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.8-5.1c-1.9 1.3-4.1 2-6.7 2-5.2 0-9.6-3.5-11.2-8.2H5.8v5.2C9.2 39.6 16.1 44 24 44Z" />
+          <path fill="#FBBC05" d="M12.8 27.9a12 12 0 0 1 0-7.8v-5.2H5.8a20 20 0 0 0 0 18.2l7-5.2Z" />
+          <path fill="#EA4335" d="M24 11.9c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 5.9 29.5 4 24 4 16.1 4 9.2 8.4 5.8 14.9l7 5.2c1.6-4.7 6-8.2 11.2-8.2Z" />
+        </svg>
+        <span>Continue with Google</span>
+      </button>
+      <div className="auth-google-divider"><span>or continue with email</span></div>
+    </div>
+  ) : null;
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -106,8 +162,7 @@ export default function LoginPage({ initialMode = "login" }) {
     if (Object.keys(nextErrors).length > 0) return;
 
     setSubmitting(true);
-    const recaptchaToken = await executeRecaptcha("login");
-    const result = await login({ identifier: idVal, password: loginPassword, remember: rememberMe, recaptchaToken });
+    const result = await login({ identifier: idVal, password: loginPassword, remember: rememberMe });
     setSubmitting(false);
 
     if (!result.ok) {
@@ -146,13 +201,11 @@ export default function LoginPage({ initialMode = "login" }) {
     if (Object.keys(nextErrors).length > 0) return;
 
     setSubmitting(true);
-    const recaptchaToken = await executeRecaptcha("signup");
     const result = await signup({
       fullName: fullName.trim(),
       email: email.trim(),
       mobile: mobileDigits,
       password: signupPassword,
-      recaptchaToken,
     });
     setSubmitting(false);
 
@@ -314,6 +367,8 @@ export default function LoginPage({ initialMode = "login" }) {
                     <p>Sign in with your email or 10-digit mobile number.</p>
                   </div>
 
+                  {googleSignInButton}
+
                   <div className="auth-field">
                     <label htmlFor="login-identifier">Email or Mobile Number</label>
                     <input
@@ -367,7 +422,7 @@ export default function LoginPage({ initialMode = "login" }) {
                   </label>
 
                   <button type="submit" className="shop-button shop-button--primary auth-submit" disabled={submitting}>
-                    {submitting ? "Signing In..." : "Sign In to Mitra Shop"}
+                    {submitting ? "Loading..." : "Sign In to Mitra Shop"}
                   </button>
 
                   <p className="auth-switch-hint">
@@ -385,6 +440,8 @@ export default function LoginPage({ initialMode = "login" }) {
                     <h2>Create your account</h2>
                     <p>Join Mitra Shop for faster checkout and order tracking.</p>
                   </div>
+
+                  {googleSignInButton}
 
                   <div className="auth-field">
                     <label htmlFor="signup-name">Full Name</label>
@@ -499,7 +556,7 @@ export default function LoginPage({ initialMode = "login" }) {
                   {errors.agreeTerms && <span className="auth-error">{errors.agreeTerms}</span>}
 
                   <button type="submit" className="shop-button shop-button--primary auth-submit" disabled={submitting}>
-                    {submitting ? "Creating Account..." : "Create Account"}
+                    {submitting ? "Loading..." : "Create Account"}
                   </button>
 
                   <p className="auth-switch-hint">

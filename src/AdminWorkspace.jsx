@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { adminLoginSchema, articleSchema, categorySchema, productSchema, seoSettingsSchema } from "./lib/adminSchemas.js";
 import { createSampleCsv } from "./lib/csvParser.js";
-import { executeRecaptcha } from "./lib/useRecaptcha.js";
+import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "./lib/seoDefaults.js";
+import { slugifyProjectTitle } from "./lib/projectSlugs.js";
 
 const navigation = [
   ["dashboard", "Overview", "overview", "/admin"],
@@ -16,10 +17,8 @@ const navigation = [
   ["articles", "Blogs & tutorials", "articles", "/admin/articles"],
   ["orders", "Orders", "orders", "/admin/orders"],
   ["customers", "Customers", "customers", "/admin/customers"],
-  ["notifications", "Notifications", "bell", "/admin/notifications"],
-  ["emails", "Emails", "mail", "/admin/emails"],
-  ["seo", "SEO", "seo", "/admin/seo"],
   ["analytics", "Analytics", "analytics", "/admin/analytics"],
+  ["settings", "Settings", "settings", "/admin/settings"],
 ];
 const lineIconArtwork = {
   overview: <><rect x="3.5" y="3.5" width="7" height="7" rx="1" /><rect x="13.5" y="3.5" width="7" height="7" rx="1" /><rect x="3.5" y="13.5" width="7" height="7" rx="1" /><rect x="13.5" y="13.5" width="7" height="7" rx="1" /></>,
@@ -31,8 +30,14 @@ const lineIconArtwork = {
   orders: <><path d="M5 8h14l1 12H4L5 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2M8 12h8" /></>,
   customers: <><circle cx="9" cy="8" r="3" /><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 2.5 3.7V20" /></>,
   analytics: <><path d="M4 20V11M10 20V5M16 20v-8M22 20H2" /><path d="m3 8 6-4 5 5 7-6" /></>,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1a1.8 1.8 0 0 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 0 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 0 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 0 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 0 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 0 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 0 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 0 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z" /></>,
+  security: <><path d="M12 3 19 6v5c0 4.5-3 7.7-7 10-4-2.3-7-5.5-7-10V6l7-3Z" /><path d="m9 12 2 2 4-4" /></>,
+  store: <><path d="M4 10v10h16V10M3 4h18l1 5a3 3 0 0 1-5 2 3 3 0 0 1-5 0 3 3 0 0 1-5 0 3 3 0 0 1-5-2l1-5Z" /><path d="M9 20v-5h6v5" /></>,
+  upload: <><path d="M12 16V4m0 0L7 9m5-5 5 5" /><path d="M5 14v5h14v-5" /></>,
+  download: <><path d="M12 4v12m0 0 5-5m-5 5-5-5" /><path d="M5 17v3h14v-3" /></>,
   bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
+  integrations: <><circle cx="7" cy="7" r="2.5" /><circle cx="17" cy="17" r="2.5" /><path d="M9 7h6a2 2 0 0 1 2 2v5M15 17H9a2 2 0 0 1-2-2v-5" /></>,
   seo: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5M8 11h5.5M8 8.5h5.5M8 13.5h3" /></>,
   bold: <><path d="M7 4.5h5.5a3.5 3.5 0 0 1 0 7H7z" /><path d="M7 11.5h6.5a4 4 0 0 1 0 8H7z" /></>,
   italic: <><path d="M14 4h6M4 20h6M14 4 10 20" /></>,
@@ -253,8 +258,12 @@ export function AdminLogin() {
     setBusy(true);
     setError("");
     try {
-      const recaptchaToken = await executeRecaptcha("admin_login");
-      await api("/api/admin/auth/login", { method: "POST", body: JSON.stringify({ ...parsed.data, recaptchaToken }) });
+      const { response, data } = await submitWithRecaptcha("admin_login", (recaptchaToken) => fetch("/api/admin/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...parsed.data, recaptchaToken }),
+      }));
+      if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
       const next = new URLSearchParams(window.location.search).get("next");
       router.replace(next?.startsWith("/admin") && next !== "/admin/login" ? next : "/admin");
     } catch (err) {
@@ -272,15 +281,28 @@ export function AdminLogin() {
         {error && <p className="admin-form-error" role="alert">{error}</p>}
         <label className="admin-field">Email address<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <label className="admin-field">Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-        <button className="admin-button admin-button--primary admin-login-submit" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        <button className="admin-button admin-button--primary admin-login-submit" type="submit" disabled={busy}>{busy ? "Loading..." : "Sign in"}</button>
         <p className="admin-login-footnote">Authorized store administrators only.</p>
       </form>
     </main>
   );
 }
 
-function SectionHeading({ title, description, action }) {
-  return <div className="admin-section-heading"><div><span className="admin-eyebrow">STORE MANAGEMENT</span><h2>{title}</h2><p>{description}</p></div>{action}</div>;
+function SectionHeading({ title, description, action, className = "" }) {
+  return <div className={`admin-section-heading ${className}`.trim()}><div><span className="admin-eyebrow">STORE MANAGEMENT</span><h2>{title}</h2><p>{description}</p></div>{action}</div>;
+}
+
+function useSettingsSaveAction(saveActionRef, action) {
+  const actionRef = useRef(action);
+  actionRef.current = action;
+  useEffect(() => {
+    if (!saveActionRef) return undefined;
+    const registeredAction = () => actionRef.current?.();
+    saveActionRef.current = registeredAction;
+    return () => {
+      if (saveActionRef.current === registeredAction) saveActionRef.current = null;
+    };
+  }, [saveActionRef]);
 }
 
 function EmptyState({ children = "Nothing to show yet." }) {
@@ -411,12 +433,27 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
     included: item.included || [],
   } : emptyProduct(type));
   const [includedInput, setIncludedInput] = useState((item?.included || []).join(", "));
+  const [projectSlugEdited, setProjectSlugEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const allCategories = flattenCategories(categories);
 
   function update(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function updateName(value) {
+    update("name", value);
+    if (type === "project" && !projectSlugEdited) {
+      update("slug", slugifyProjectTitle(value));
+    } else if (type === "product" && !item) {
+      update("slug", slugify(value));
+    }
+  }
+
+  function updateSlug(value) {
+    update("slug", type === "project" ? slugifyProjectTitle(value) : slugify(value));
+    if (type === "project") setProjectSlugEdited(true);
   }
 
   async function uploadImage(file) {
@@ -445,8 +482,19 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
     setError("");
     try {
       const route = item ? `/api/admin/products/${item._id}` : "/api/admin/products";
-      await api(route, { method: item ? "PATCH" : "POST", body: JSON.stringify(parsed.data) });
-      notify(item ? "Product updated." : "Product created.", "success");
+      const result = await api(route, { method: item ? "PATCH" : "POST", body: JSON.stringify(parsed.data) });
+      if (type === "project") {
+        const savedSlug = result.item?.slug || parsed.data.slug;
+        if (item?.slug && item.slug !== savedSlug) {
+          notify(`Project updated. /product/${item.slug} now redirects to /product/${savedSlug}.`, "success");
+        } else if (savedSlug !== parsed.data.slug) {
+          notify(`Project saved with unique slug /product/${savedSlug}.`, "success");
+        } else {
+          notify(item ? "Project updated." : "Project created.", "success");
+        }
+      } else {
+        notify(item ? "Product updated." : "Product created.", "success");
+      }
       onSaved();
     } catch (err) {
       setError(err.message);
@@ -461,8 +509,8 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
         <div className="admin-modal__heading"><div><span className="admin-eyebrow">{type === "project" ? "PROJECT CATALOG" : "PRODUCT CATALOG"}</span><h2>{item ? "Edit item" : "Add item"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close">×</button></div>
         {error && <p className="admin-form-error" role="alert">{error}</p>}
         <div className="admin-form-grid">
-          <label className="admin-field">Name<input value={form.name} onChange={(event) => { update("name", event.target.value); if (!item) update("slug", slugify(event.target.value)); }} required /></label>
-          <label className="admin-field">Slug<input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></label>
+          <label className="admin-field">Name<input value={form.name} onChange={(event) => updateName(event.target.value)} required /></label>
+          <label className="admin-field">Slug<input value={form.slug} onChange={(event) => updateSlug(event.target.value)} required />{type === "project" && <small>Auto-generated from the title until edited. Changing it redirects the old project URL.</small>}</label>
           <label className="admin-field">Category<select value={form.category} onChange={(event) => update("category", event.target.value)} required><option value="">Select category</option>{allCategories.map((category) => <option key={category._id} value={category._id}>{`${"— ".repeat(category.depth)}${category.name}`}</option>)}</select></label>
           <label className="admin-field">Brand<input value={form.brand} onChange={(event) => update("brand", event.target.value)} /></label>
           <label className="admin-field">Price (₹)<input type="number" min="0" step="0.01" value={form.price} onChange={(event) => update("price", event.target.value)} required /></label>
@@ -1203,15 +1251,20 @@ function ProductsPage({ type, notify }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
+  const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [importExportOpen, setImportExportOpen] = useState(false);
+  const [exportScope, setExportScope] = useState("filtered");
+  const [exporting, setExporting] = useState(false);
+  const importExportRef = useRef(null);
   const title = type === "project" ? "Ready-made projects" : "Products";
 
   async function load() {
     setLoading(true); setError("");
     try {
-      const query = new URLSearchParams({ page: String(page), limit: "10", type, search, ...(category ? { category } : {}), ...(status ? { status } : {}) });
+      const query = new URLSearchParams({ page: String(page), limit: "10", type, search, ...(category ? { category } : {}), ...(status ? { status } : {}), ...(type === "product" && sort !== "newest" ? { sort } : {}) });
       const [productResult, categoryResult] = await Promise.all([
         api(`/api/admin/products?${query}`),
         api("/api/admin/categories"),
@@ -1220,7 +1273,26 @@ function ProductsPage({ type, notify }) {
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
   }
-  useEffect(() => { load(); }, [page, type, search, category, status]);
+  useEffect(() => { load(); }, [page, type, search, category, status, sort]);
+
+  useEffect(() => {
+    if (!importExportOpen) return undefined;
+    function dismissMenu(event) {
+      if (event.type === "keydown" && event.key === "Escape") {
+        setImportExportOpen(false);
+        return;
+      }
+      if (event.type === "pointerdown" && !importExportRef.current?.contains(event.target)) {
+        setImportExportOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", dismissMenu);
+    document.addEventListener("keydown", dismissMenu);
+    return () => {
+      document.removeEventListener("pointerdown", dismissMenu);
+      document.removeEventListener("keydown", dismissMenu);
+    };
+  }, [importExportOpen]);
 
   async function remove(item) {
     if (!window.confirm(`Delete "${item.name}"? This cannot be undone.`)) return;
@@ -1241,27 +1313,95 @@ function ProductsPage({ type, notify }) {
     } catch (err) { notify(err.message, "error"); }
   }
 
+  async function exportCsv() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const query = new URLSearchParams({ scope: exportScope });
+      if (exportScope === "filtered") {
+        if (search.trim()) query.set("search", search.trim());
+        if (category) query.set("category", category);
+        if (status) query.set("status", status);
+      }
+      const response = await fetch(`/api/admin/products/export?${query}`);
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error || "Could not export products.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `mitra-shop-products-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      notify("Products CSV downloaded.", "success");
+    } catch (exportError) {
+      notify(exportError.message || "Could not export products.", "error");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  function downloadSample() {
+    const sampleCategory = categories.find((entry) => entry.active) || categories[0] || null;
+    const blob = new Blob([createSampleCsv(sampleCategory)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "mitra-shop-products-sample.csv";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   const flatCategories = useMemo(() => flattenCategories(categories), [categories]);
   return (
     <>
-      <SectionHeading title={title} description={type === "project" ? "Manage the ready-to-build projects shown in the storefront." : "Manage your products, visibility, and inventory."} action={<div className="admin-product-actions">{type === "product" && <button className="admin-button admin-button--secondary" type="button" onClick={() => setBulkImportOpen(true)}>Bulk import CSV</button>}<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>＋ Add {type === "project" ? "project" : "product"}</button></div>} />
+      <SectionHeading className={type === "product" ? "admin-product-section-heading" : ""} title={title} description={type === "project" ? "Manage the ready-to-build projects shown in the storefront." : "Manage your products, visibility, and inventory."} action={<div className="admin-product-actions">{type === "product" && <div className="admin-import-export" ref={importExportRef}>
+        <button
+          className="admin-button admin-button--secondary admin-import-export__trigger"
+          type="button"
+          aria-expanded={importExportOpen}
+          aria-controls="admin-import-export-menu"
+          onClick={() => setImportExportOpen((open) => !open)}
+        >
+          Import / Export
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        </button>
+        {importExportOpen && <div className="admin-import-export__menu" id="admin-import-export-menu">
+          <button type="button" className="admin-import-export__item" onClick={() => { setImportExportOpen(false); setBulkImportOpen(true); }}>
+            <LineIcon name="upload" />Bulk import CSV
+          </button>
+          <fieldset className="admin-export-scope">
+            <legend>Export scope</legend>
+            <label><input type="radio" name="product-export-scope" checked={exportScope === "filtered"} onChange={() => setExportScope("filtered")} />Current filters/search</label>
+            <label><input type="radio" name="product-export-scope" checked={exportScope === "all"} onChange={() => setExportScope("all")} />All products</label>
+          </fieldset>
+          <button type="button" className="admin-import-export__item" onClick={() => { setImportExportOpen(false); exportCsv(); }} disabled={exporting}>
+            <LineIcon name="download" />{exporting ? "Exporting…" : "Export CSV"}
+          </button>
+          <button type="button" className="admin-import-export__item" onClick={() => { setImportExportOpen(false); downloadSample(); }}>
+            <LineIcon name="table" />Download sample CSV
+          </button>
+        </div>}
+      </div>}<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>{type === "product" ? "+ Add product" : "＋ Add project"}</button></div>} />
       <section className="admin-panel">
-        <div className="admin-toolbar"><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder={`Search ${type === "project" ? "projects" : "products"}…`} /></label><select aria-label="Filter by category" value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); }}><option value="">All categories</option>{flatCategories.map((entry) => <option key={entry._id} value={entry._id}>{`${"— ".repeat(entry.depth)}${entry.name}`}</option>)}</select><select aria-label="Filter by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select></div>
+        <div className={`admin-toolbar${type === "product" ? " admin-products-toolbar" : ""}`}><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder={`Search ${type === "project" ? "projects" : "products"}…`} /></label><select aria-label="Filter by category" value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); }}><option value="">All categories</option>{flatCategories.map((entry) => <option key={entry._id} value={entry._id}>{`${"— ".repeat(entry.depth)}${entry.name}`}</option>)}</select><select aria-label="Filter by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select>{type === "product" && <select aria-label="Sort by" value={sort} onChange={(event) => { setPage(1); setSort(event.target.value); }}><option value="newest">Sort by: Newest</option><option value="most_viewed">Sort by: Most viewed</option></select>}</div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading {title.toLowerCase()}…</div> : <DataTable headers={["Item", "Category", "Price", "Stock", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading {title.toLowerCase()}…</div> : <DataTable headers={type === "product" ? ["Item", "Category", "Price", "Stock", "Views", "Status", "Actions"] : ["Item", "Category", "Price", "Stock", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
           <td data-label="Item"><div className="admin-product-cell">{item.images?.[0] && <img src={item.images[0].startsWith("http") ? item.images[0] : `https://images.unsplash.com/${item.images[0]}?auto=format&fit=crop&w=100&q=80`} alt="" />}<span><strong>{item.name}</strong><small>/{item.slug}</small></span></div></td>
-          <td data-label="Category">{item.category?.name || "Unassigned"}</td><td data-label="Price">{money(item.price)}{item.mrp && <small className="admin-subtext">MRP {money(item.mrp)}</small>}</td><td data-label="Stock">{item.stock}</td><td data-label="Status"><StatusPill status={item.status} /></td>
+          <td data-label="Category">{item.category?.name || "Unassigned"}</td><td data-label="Price">{money(item.price)}{item.mrp && <small className="admin-subtext">MRP {money(item.mrp)}</small>}</td><td data-label="Stock">{item.stock}</td>{type === "product" && <td data-label="Views">{Number(item.views || 0).toLocaleString("en-IN")}</td>}<td data-label="Status"><StatusPill status={item.status} /></td>
           <td data-label="Actions"><div className="admin-row-actions"><button type="button" onClick={() => setEditor(item)}>Edit</button><button type="button" onClick={() => toggleStatus(item)}>{item.status === "published" ? "Make draft" : "Publish"}</button><button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
         </tr>)} emptyText={`No ${title.toLowerCase()} match those filters.`} />}
         {!loading && pages > 1 && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {editor !== undefined && <ProductEditor item={editor} type={type} categories={categories} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); load(); }} notify={notify} />}
-      {bulkImportOpen && <ProductBulkImportModal onClose={() => setBulkImportOpen(false)} onComplete={load} />}
+      {bulkImportOpen && <ProductBulkImportModal categories={categories} onClose={() => setBulkImportOpen(false)} onComplete={load} onDownloadSample={downloadSample} />}
     </>
   );
 }
 
-function ProductBulkImportModal({ onClose, onComplete }) {
+function ProductBulkImportModal({ categories, onClose, onComplete, onDownloadSample }) {
   const [fileName, setFileName] = useState("");
   const [csv, setCsv] = useState("");
   const [duplicateAction, setDuplicateAction] = useState("skip");
@@ -1313,16 +1453,6 @@ function ProductBulkImportModal({ onClose, onComplete }) {
     }
   }
 
-  function downloadSample() {
-    const blob = new Blob([createSampleCsv()], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "mitra-shop-products-sample.csv";
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-  }
-
   const validCount = previewRows?.filter((row) => row.status === "valid").length || 0;
   const skippedCount = previewRows?.filter((row) => row.status === "skipped").length || 0;
   const invalidCount = previewRows?.filter((row) => row.status === "invalid").length || 0;
@@ -1331,11 +1461,12 @@ function ProductBulkImportModal({ onClose, onComplete }) {
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
       <section className="admin-modal admin-modal--wide admin-csv-modal" role="dialog" aria-modal="true" aria-labelledby="admin-csv-heading">
         <div className="admin-modal__heading"><div><span className="admin-eyebrow">PRODUCT CATALOG</span><h2 id="admin-csv-heading">Bulk import CSV</h2></div><button type="button" className="admin-icon-button" onClick={onClose} disabled={busy} aria-label="Close">×</button></div>
-        <p className="admin-csv-help">Upload up to 500 product rows (2 MB max). Use an existing category name or slug. Blank image URLs clear product images; imported new products start as drafts.</p>
+        <p className="admin-csv-help">Upload up to 500 product rows (2 MB max). Category ID is recommended; an existing category slug or name also works. Blank category cells keep products unassigned; blank image URLs clear product images. New products default to draft unless the CSV includes status.</p>
         {error && <p className="admin-form-error" role="alert">{error}</p>}
         <div className="admin-csv-controls">
           <label className="admin-upload-button">Choose CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={selectFile} /></label>
-          <button className="admin-button admin-button--secondary" type="button" onClick={downloadSample}>Download sample CSV</button>
+          <button className="admin-button admin-button--secondary" type="button" onClick={onDownloadSample} disabled={!categories.length}>Download sample CSV</button>
+          {!categories.length && <span className="admin-subtext">Add a category to download a sample with a real category ID.</span>}
           <label className="admin-field admin-field--compact">Duplicate slug / SKU<select value={duplicateAction} disabled={busy} onChange={(event) => { setDuplicateAction(event.target.value); setPreviewRows(null); setSummary(null); }}><option value="skip">Skip existing</option><option value="update">Update existing product</option></select></label>
         </div>
         {fileName && <p className="admin-csv-file">{fileName}</p>}
@@ -1346,9 +1477,9 @@ function ProductBulkImportModal({ onClose, onComplete }) {
         {previewRows && <section className="admin-csv-preview" aria-live="polite">
           <div className="admin-panel__heading"><div><h3>Preview</h3><p>{validCount} ready · {skippedCount} skipped · {invalidCount} invalid</p></div></div>
           {previewRows.length ? <div className="admin-table-wrap"><table className="admin-table">
-            <thead><tr><th>Row</th><th>Name / slug</th><th>Category</th><th>Price</th><th>Stock</th><th>SKU</th><th>Result</th></tr></thead>
+            <thead><tr><th>Row</th><th>Name / slug</th><th>Category ID / name</th><th>Price</th><th>Stock</th><th>SKU</th><th>Result</th></tr></thead>
             <tbody>{previewRows.map((row) => <tr key={row.rowNumber} className={`admin-csv-preview__row admin-csv-preview__row--${row.status}`}>
-              <td data-label="Row">{row.rowNumber}</td><td data-label="Name / slug"><strong>{row.name || "—"}</strong><small>{row.slug}</small></td><td data-label="Category">{row.category || "—"}</td><td data-label="Price">{row.price === "" ? "—" : Number.isFinite(Number(row.price)) ? money(row.price) : row.price}</td><td data-label="Stock">{row.stock === "" ? "—" : row.stock}</td><td data-label="SKU">{row.sku || "—"}</td>
+              <td data-label="Row">{row.rowNumber}</td><td data-label="Name / slug"><strong>{row.name || "—"}</strong><small>{row.slug}</small></td><td data-label="Category ID / name"><strong>{row.categoryId || "—"}</strong><small>{row.category || ""}</small></td><td data-label="Price">{row.price === "" ? "—" : Number.isFinite(Number(row.price)) ? money(row.price) : row.price}</td><td data-label="Stock">{row.stock === "" ? "—" : row.stock}</td><td data-label="SKU">{row.sku || "—"}</td>
               <td data-label="Result"><strong>{row.status === "valid" ? (row.action === "update" ? "Update" : "Ready") : row.status === "skipped" ? "Skipped" : "Invalid"}</strong>{row.reason && <small>{row.reason}</small>}</td>
             </tr>)}</tbody>
           </table></div> : <EmptyState>No product rows found in this CSV.</EmptyState>}
@@ -1381,14 +1512,26 @@ function CategoriesPage({ notify }) {
     try { await api(`/api/admin/categories/${item._id}`, { method: "DELETE" }); notify("Category deleted.", "success"); load(); }
     catch (err) { notify(err.message, "error"); }
   }
+  async function copyCategoryId(item) {
+    if (!navigator.clipboard?.writeText) {
+      notify("Clipboard access is unavailable. Select and copy the category ID.", "error");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(String(item._id));
+      notify("Category ID copied.", "success");
+    } catch {
+      notify("Could not copy the category ID. Select and copy it manually.", "error");
+    }
+  }
   const flat = flattenCategories(items);
   return (
     <>
       <SectionHeading title="Categories" description="Build the category tree and choose the order used by storefront tiles." action={<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>＋ Add category</button>} />
       <section className="admin-panel">
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading categories…</div> : <DataTable headers={["Category", "Slug", "Parent", "Order", "Visibility", "Actions"]} rows={flat.map((item) => <tr key={item._id}>
-          <td data-label="Category"><strong>{`${"— ".repeat(item.depth)}${item.name}`}</strong></td><td data-label="Slug"><code>{item.slug}</code></td><td data-label="Parent">{item.parent?.name || "Top level"}</td><td data-label="Order">{item.order}</td><td data-label="Visibility"><StatusPill status={item.active ? "active" : "inactive"} /></td>
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading categories…</div> : <DataTable headers={["Category", "Slug", "Category ID", "Parent", "Order", "Visibility", "Actions"]} rows={flat.map((item) => <tr key={item._id}>
+          <td data-label="Category"><strong>{`${"— ".repeat(item.depth)}${item.name}`}</strong></td><td data-label="Slug"><code>{item.slug}</code></td><td data-label="Category ID"><div className="admin-row-actions"><code>{item._id}</code><button type="button" onClick={() => copyCategoryId(item)}>Copy ID</button></div></td><td data-label="Parent">{item.parent?.name || "Top level"}</td><td data-label="Order">{item.order}</td><td data-label="Visibility"><StatusPill status={item.active ? "active" : "inactive"} /></td>
           <td data-label="Actions"><div className="admin-row-actions"><button type="button" onClick={() => setEditor(item)}>Edit</button><button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
         </tr>)} emptyText="Add a category to start building the catalog." />}
       </section>
@@ -1848,7 +1991,7 @@ function AnalyticsPage() {
   );
 }
 
-function NotificationsPage({ notify }) {
+function NotificationsPage({ notify, onDirtyChange = () => {}, saveActionRef }) {
   const [items, setItems] = useState([]);
   const [events, setEvents] = useState({});
   const [eventDefs, setEventDefs] = useState([]);
@@ -1875,29 +2018,36 @@ function NotificationsPage({ notify }) {
   }
   useEffect(() => { load(); }, []);
 
-  async function toggleSetting(key, channel) {
+  function toggleSetting(key, channel) {
+    const enabled = !(events[key]?.[channel] ?? true);
     const nextEvents = {
       ...events,
       [key]: {
         inApp: events[key]?.inApp ?? true,
         email: events[key]?.email ?? true,
-        [channel]: !(events[key]?.[channel] ?? true),
+        [channel]: enabled,
       },
     };
     setEvents(nextEvents);
+    onDirtyChange(true);
+  }
+
+  async function saveSettings() {
     setSavingSettings(true);
     try {
-      await api("/api/admin/notifications/settings", {
+      const result = await api("/api/admin/notifications/settings", {
         method: "PUT",
-        body: JSON.stringify({ events: nextEvents }),
+        body: JSON.stringify({ events }),
       });
+      setEvents(result.settings.events);
+      onDirtyChange(false);
       notify("Notification preferences updated.");
     } catch (err) {
       notify(err.message, "error");
-      load();
     } finally {
       setSavingSettings(false);
     }
+    useSettingsSaveAction(saveActionRef, () => saveSettings());
   }
 
   async function markAllRead() {
@@ -1955,6 +2105,11 @@ function NotificationsPage({ notify }) {
               </tr>
             ))}
           />
+          <div className="admin-modal__actions settings-notification-save">
+            <button type="button" className="admin-button admin-button--primary" disabled={savingSettings} onClick={saveSettings}>
+              {savingSettings ? "Saving…" : "Save changes"}
+            </button>
+          </div>
         </section>
 
         <section className="admin-panel">
@@ -1987,7 +2142,377 @@ function NotificationsPage({ notify }) {
   );
 }
 
-function EmailsPage({ notify }) {
+function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => {}, saveActionRef }) {
+  const [providers, setProviders] = useState([]);
+  const [values, setValues] = useState({});
+  const [clearFields, setClearFields] = useState({});
+  const [replaceSecret, setReplaceSecret] = useState(false);
+  const [testResults, setTestResults] = useState({});
+  const [recentChecks, setRecentChecks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [savingKey, setSavingKey] = useState("");
+  const [testingKey, setTestingKey] = useState("");
+  const [error, setError] = useState("");
+  const [dirtyProviderKeys, setDirtyProviderKeys] = useState([]);
+
+  function markProviderDirty(providerKey) {
+    onDirtyChange(true);
+    setDirtyProviderKeys((current) => current.includes(providerKey) ? current : [...current, providerKey]);
+  }
+
+  function updateProvider(providerKey, update) {
+    markProviderDirty(providerKey);
+    setProviders((current) => current.map((item) => item.key === providerKey ? update(item) : item));
+  }
+
+  function applyProviders(items) {
+    setProviders(items);
+    setValues(Object.fromEntries(items.map((provider) => [
+      provider.key,
+      Object.fromEntries(provider.fields.map((field) => [
+        field.key,
+        field.secret || field.source === "environment" ? "" : field.value,
+      ])),
+    ])));
+    setClearFields({});
+    setReplaceSecret(false);
+  }
+
+  async function load() {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api("/api/admin/integrations");
+      applyProviders(result.providers);
+      setRecentChecks(result.recaptchaChecks || []);
+    } catch (loadError) {
+      setError(loadError.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { load(); }, []);
+
+  async function save(provider, bulk = false) {
+    setSavingKey(provider.key);
+    setError("");
+    try {
+      const result = await api("/api/admin/integrations", {
+        method: "PUT",
+        body: JSON.stringify({
+          provider: provider.key,
+          enabled: provider.enabled,
+          values: values[provider.key] || {},
+          ...(provider.key === "recaptcha" ? { recaptchaSettings: provider.settings } : {}),
+          clearFields: Object.entries(clearFields[provider.key] || {})
+            .filter(([, clear]) => clear)
+            .map(([field]) => field),
+        }),
+      });
+      const savedProvider = result.providers.find((item) => item.key === provider.key);
+      setProviders((current) => current.map((item) => item.key === provider.key ? savedProvider : item));
+      setValues((current) => ({
+        ...current,
+        [provider.key]: Object.fromEntries(savedProvider.fields.map((field) => [
+          field.key,
+          field.secret || field.source === "environment" ? "" : field.value,
+        ])),
+      }));
+      setClearFields((current) => ({ ...current, [provider.key]: {} }));
+      setReplaceSecret(false);
+      setRecentChecks(result.recaptchaChecks || []);
+      setTestResults((current) => ({ ...current, [provider.key]: null }));
+      if (!bulk) {
+        const remainingDirtyKeys = dirtyProviderKeys.filter((key) => key !== provider.key);
+        setDirtyProviderKeys(remainingDirtyKeys);
+        onDirtyChange(remainingDirtyKeys.length > 0);
+        notify(`${provider.label} settings saved.`);
+      }
+      return true;
+    } catch (saveError) {
+      setError(saveError.message);
+      return false;
+    } finally {
+      setSavingKey("");
+    }
+  }
+
+  async function saveAllChanges() {
+    if (savingKey || testingKey || !dirtyProviderKeys.length) return;
+    for (const key of dirtyProviderKeys) {
+      const provider = providers.find((item) => item.key === key);
+      if (provider && !(await save(provider, true))) return;
+    }
+    setDirtyProviderKeys([]);
+    onDirtyChange(false);
+    notify("Settings saved.");
+  }
+  useSettingsSaveAction(saveActionRef, saveAllChanges);
+
+  async function testConnection(provider) {
+    setTestingKey(provider.key);
+    setTestResults((current) => ({ ...current, [provider.key]: null }));
+    try {
+      const result = await api("/api/admin/integrations/test", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: provider.key,
+          values: values[provider.key] || {},
+          clearFields: Object.entries(clearFields[provider.key] || {})
+            .filter(([, clear]) => clear)
+            .map(([field]) => field),
+        }),
+      });
+      setTestResults((current) => ({ ...current, [provider.key]: result }));
+    } catch (testError) {
+      setTestResults((current) => ({ ...current, [provider.key]: { ok: false, message: testError.message } }));
+    } finally {
+      setTestingKey("");
+    }
+  }
+
+  if (loading) return <div className="admin-loading"><span className="admin-spinner" /> Loading integrations…</div>;
+  const displayedProviders = providers.filter((provider) => mode === "recaptcha"
+    ? provider.key === "recaptcha"
+    : provider.key !== "recaptcha");
+
+  return (
+    <>
+      <SectionHeading
+        title={mode === "recaptcha" ? "reCAPTCHA" : "Integrations"}
+        description={mode === "recaptcha"
+          ? "Manage spam protection, per-form checks, score thresholds, and recent results."
+          : "Manage third-party services. Database secrets are encrypted and never returned in full."}
+      />
+      {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
+      <div className="integration-grid">
+        {displayedProviders.map((provider) => (
+          <section className="admin-panel integration-card" key={provider.key}>
+            <div className="admin-panel__heading integration-card__heading">
+              <div><h3>{provider.label}</h3><p>{provider.description}</p></div>
+              <span className={`integration-status ${provider.configured ? provider.enabled ? "is-enabled" : "is-disabled" : "is-not-configured"}`}>
+                {provider.configured ? provider.enabled ? "Enabled" : "Disabled" : "Not configured"}
+              </span>
+            </div>
+            <label className="integration-toggle">
+              <input
+                type="checkbox"
+                checked={provider.enabled}
+                disabled={Boolean(savingKey)}
+                onChange={(event) => updateProvider(provider.key, (item) => ({
+                      ...item,
+                      enabled: event.target.checked,
+                      ...(item.key === "recaptcha"
+                        ? { settings: { ...item.settings, enabled: event.target.checked } }
+                        : {}),
+                    }))}
+              />
+              <span>{provider.enabled ? "Enabled" : "Disabled"}</span>
+            </label>
+            <div className="integration-fields">
+              {provider.fields.map((field) => (
+                <div className="admin-field" key={field.key}>
+                  <label htmlFor={`integration-${provider.key}-${field.key}`}>{field.label}</label>
+                  <input
+                    id={`integration-${provider.key}-${field.key}`}
+                    type={field.secret ? "password" : "text"}
+                    autoComplete="off"
+                    disabled={Boolean(savingKey)
+                      || (provider.key === "recaptcha" && field.key === "secretKey" && !replaceSecret)}
+                    value={values[provider.key]?.[field.key] || ""}
+                    placeholder={field.secret
+                      ? field.hasValue ? `${field.value} (blank keeps saved value)` : "No saved value"
+                      : field.source === "environment" ? `${field.value} (from environment)` : ""}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      markProviderDirty(provider.key);
+                      setValues((current) => ({
+                        ...current,
+                        [provider.key]: { ...current[provider.key], [field.key]: value },
+                      }));
+                      if (field.secret && value) {
+                        setClearFields((current) => ({
+                          ...current,
+                          [provider.key]: { ...current[provider.key], [field.key]: false },
+                        }));
+                      }
+                    }}
+                  />
+                  {provider.key === "recaptcha" && field.key === "secretKey" && (
+                    <button
+                      type="button"
+                      className="admin-button admin-button--secondary"
+                      disabled={Boolean(savingKey)}
+                      onClick={() => {
+                        setReplaceSecret((current) => !current);
+                        setValues((current) => ({
+                          ...current,
+                          recaptcha: { ...current.recaptcha, secretKey: "" },
+                        }));
+                      }}
+                    >
+                      {replaceSecret ? "Cancel key replacement" : "Replace key"}
+                    </button>
+                  )}
+                  {field.secret && field.hasDatabaseValue && (
+                    <label className="integration-clear-field">
+                      <input
+                        type="checkbox"
+                        disabled={Boolean(savingKey)}
+                        checked={Boolean(clearFields[provider.key]?.[field.key])}
+                        onChange={(event) => {
+                          const clear = event.target.checked;
+                          markProviderDirty(provider.key);
+                          setClearFields((current) => ({
+                            ...current,
+                            [provider.key]: { ...current[provider.key], [field.key]: clear },
+                          }));
+                          if (clear) {
+                            setValues((current) => ({
+                              ...current,
+                              [provider.key]: { ...current[provider.key], [field.key]: "" },
+                            }));
+                          }
+                        }}
+                      />
+                      Clear saved value and use environment fallback
+                    </label>
+                  )}
+                  {field.source === "environment" && <small>Using the server environment fallback.</small>}
+                </div>
+              ))}
+            </div>
+            {mode === "recaptcha" && provider.key === "recaptcha" && (
+              <div className="integration-fields">
+                <h4>Protected forms</h4>
+                {[
+                  ["adminLogin", "Admin login"],
+                  ["customerLogin", "Customer login"],
+                  ["customerSignup", "Customer signup"],
+                  ["contactForm", "Contact form"],
+                  ["newsletter", "Newsletter"],
+                  ["checkout", "Checkout"],
+                ].map(([key, label]) => (
+                  <label className="integration-toggle" key={key}>
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(savingKey)}
+                      checked={Boolean(provider.settings.forms[key])}
+                      onChange={(event) => updateProvider("recaptcha", (item) => (
+                        { ...item, settings: { ...item.settings, forms: { ...item.settings.forms, [key]: event.target.checked } } }
+                      ))}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+                <h4>Score thresholds</h4>
+                {[
+                  ["adminLogin", "Admin login"],
+                  ["customerForms", "Customer forms"],
+                ].map(([key, label]) => (
+                  <div className="admin-field" key={key}>
+                    <span>{label} threshold</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={provider.settings.thresholds[key]}
+                      disabled={Boolean(savingKey)}
+                      aria-label={`${label} threshold slider`}
+                      onChange={(event) => updateProvider("recaptcha", (item) => (
+                        { ...item, settings: { ...item.settings, thresholds: { ...item.settings.thresholds, [key]: Number(event.target.value) } } }
+                      ))}
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={provider.settings.thresholds[key]}
+                      disabled={Boolean(savingKey)}
+                      aria-label={`${label} threshold value`}
+                      onChange={(event) => {
+                        const value = Number(event.target.value);
+                        if (!Number.isFinite(value) || event.target.value === "") return;
+                        updateProvider("recaptcha", (item) => (
+                          { ...item, settings: { ...item.settings, thresholds: { ...item.settings.thresholds, [key]: Math.min(1, Math.max(0, value)) } } }
+                        ));
+                      }}
+                    />
+                    <small>Kam = kam strict</small>
+                  </div>
+                ))}
+                <label className="integration-toggle">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(provider.settings.retryOnFirstFailure)}
+                    disabled={Boolean(savingKey)}
+                    onChange={(event) => updateProvider("recaptcha", (item) => (
+                      { ...item, settings: { ...item.settings, retryOnFirstFailure: event.target.checked } }
+                    ))}
+                  />
+                  <span>Retry on first failure</span>
+                </label>
+              </div>
+            )}
+            {testResults[provider.key] && (
+              <p className={`integration-test-result${testResults[provider.key].ok ? " is-success" : " is-error"}`} role="status">
+                {testResults[provider.key].message}
+              </p>
+            )}
+            <div className="integration-card__actions">
+              <button
+                type="button"
+                className="admin-button admin-button--secondary"
+                disabled={Boolean(savingKey || testingKey)}
+                onClick={() => testConnection(provider)}
+              >
+                {testingKey === provider.key ? "Testing…" : "Test connection"}
+              </button>
+              <button
+                type="button"
+                className="admin-button admin-button--primary"
+                disabled={Boolean(savingKey || testingKey)}
+                onClick={() => save(provider)}
+              >
+                {savingKey === provider.key ? "Saving…" : "Save changes"}
+              </button>
+              <span className="integration-updated">
+                Last updated: {provider.updatedAt ? new Date(provider.updatedAt).toLocaleString() : "—"}
+              </span>
+            </div>
+          </section>
+        ))}
+      </div>
+      {mode === "recaptcha" && <p className="integration-security-note">
+        Set <code>INTEGRATION_ENCRYPTION_KEY</code> on the server before saving database secrets. Google Analytics and Search Console values remain compatible with existing SEO settings.
+      </p>}
+      {mode === "recaptcha" && <section className="admin-panel">
+        <div className="admin-panel__heading"><div><h3>Recent checks</h3><p>Latest 20 reCAPTCHA results. Tokens and secrets are never stored.</p></div></div>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead><tr><th>Form</th><th>Score</th><th>Result</th><th>Reason</th><th>Time</th></tr></thead>
+            <tbody>
+              {recentChecks.length ? recentChecks.map((check) => (
+                <tr key={check._id}>
+                  <td data-label="Form">{check.form}</td>
+                  <td data-label="Score">{Number.isFinite(check.score) ? Number(check.score).toFixed(2) : "—"}</td>
+                  <td data-label="Result">{check.skipped ? "Skipped" : check.success ? "Passed" : "Failed"}</td>
+                  <td data-label="Reason">{check.reason}</td>
+                  <td data-label="Time">{check.createdAt ? new Date(check.createdAt).toLocaleString() : "—"}</td>
+                </tr>
+              )) : <tr><td colSpan="5">No checks recorded yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>}
+    </>
+  );
+}
+
+function EmailsPage({ notify, onDirtyChange = () => {}, saveActionRef }) {
   const [items, setItems] = useState([]);
   const [typeDefs, setTypeDefs] = useState([]);
   const [adminNotifyEmail, setAdminNotifyEmail] = useState("");
@@ -2000,6 +2525,7 @@ function EmailsPage({ notify }) {
   const [saving, setSaving] = useState(false);
   const [resendingId, setResendingId] = useState("");
   const [summaryBusy, setSummaryBusy] = useState(false);
+  const settingsLoadedRef = useRef(false);
 
   async function load() {
     setLoading(true);
@@ -2011,8 +2537,11 @@ function EmailsPage({ notify }) {
       setTotal(data.total || 0);
       setPages(data.pages || 1);
       setTypeDefs(data.typeDefinitions || []);
-      setAdminNotifyEmail(data.settings?.adminNotifyEmail || "");
-      setEmailToggles(data.settings?.emailToggles || {});
+      if (!settingsLoadedRef.current) {
+        setAdminNotifyEmail(data.settings?.adminNotifyEmail || "");
+        setEmailToggles(data.settings?.emailToggles || {});
+        settingsLoadedRef.current = true;
+      }
     } catch (err) {
       notify(err.message, "error");
     } finally {
@@ -2030,18 +2559,20 @@ function EmailsPage({ notify }) {
       });
       setAdminNotifyEmail(res.settings?.adminNotifyEmail || "");
       setEmailToggles(res.settings?.emailToggles || nextToggles);
+      onDirtyChange(false);
       notify("Email settings saved.");
     } catch (err) {
       notify(err.message, "error");
     } finally {
       setSaving(false);
     }
+    useSettingsSaveAction(saveActionRef, () => saveSettings());
   }
 
-  async function toggleType(key) {
+  function toggleType(key) {
     const next = { ...emailToggles, [key]: !(emailToggles[key] !== false) };
     setEmailToggles(next);
-    await saveSettings(adminNotifyEmail, next);
+    onDirtyChange(true);
   }
 
   async function resendEmail(id) {
@@ -2085,15 +2616,13 @@ function EmailsPage({ notify }) {
       <div className="admin-overview-grid">
         <section className="admin-panel">
           <div className="admin-panel__heading"><div><h3>Admin notify email</h3><p>Receives new order, cancel/return, and low stock emails</p></div></div>
-          <form className="admin-form-stack" onSubmit={(e) => { e.preventDefault(); saveSettings(adminNotifyEmail, emailToggles); }}>
+          <div className="admin-form-stack">
             <label className="admin-field">
               ADMIN_NOTIFY_EMAIL override
-              <input type="email" value={adminNotifyEmail} onChange={(e) => setAdminNotifyEmail(e.target.value)} placeholder="admin@mitrashop.in" />
+              <input type="email" maxLength="254" value={adminNotifyEmail} disabled={saving} onChange={(e) => { setAdminNotifyEmail(e.target.value); onDirtyChange(true); }} placeholder="admin@mitrashop.in" />
+              <small className="settings-field-counter">{adminNotifyEmail.length}/254 characters</small>
             </label>
-            <div className="admin-modal__actions">
-              <button type="submit" className="admin-button admin-button--primary" disabled={saving}>{saving ? "Saving…" : "Save email"}</button>
-            </div>
-          </form>
+          </div>
         </section>
 
         <section className="admin-panel">
@@ -2110,6 +2639,11 @@ function EmailsPage({ notify }) {
             ))}
           />
         </section>
+      </div>
+      <div className="admin-modal__actions settings-email-save">
+        <button type="button" className="admin-button admin-button--primary" disabled={saving} onClick={() => saveSettings()}>
+          {saving ? "Saving…" : "Save changes"}
+        </button>
       </div>
 
       <section className="admin-panel" style={{ marginTop: "20px" }}>
@@ -2151,7 +2685,7 @@ function EmailsPage({ notify }) {
   );
 }
 
-function SeoPage({ notify }) {
+function SeoPage({ notify, onDirtyChange = () => {}, saveActionRef }) {
   const [settings, setSettings] = useState(createDefaultSeoSettings);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -2169,6 +2703,7 @@ function SeoPage({ notify }) {
   }, []);
 
   function updatePage(path, field, value) {
+    onDirtyChange(true);
     setSettings((current) => ({
       ...current,
       pages: current.pages.map((page) => page.path === path ? { ...page, [field]: value } : page),
@@ -2176,17 +2711,19 @@ function SeoPage({ notify }) {
   }
 
   async function save(event) {
-    event.preventDefault();
+    event?.preventDefault();
     const parsed = seoSettingsSchema.safeParse(settings);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message || "Check the SEO settings and try again.");
       return;
     }
+    useSettingsSaveAction(saveActionRef, () => save());
     setSaving(true);
     setError("");
     try {
       const result = await api("/api/admin/seo", { method: "PUT", body: JSON.stringify(parsed.data) });
       setSettings({ ...createDefaultSeoSettings(), ...result.settings });
+      onDirtyChange(false);
       notify("SEO settings saved.");
     } catch (saveError) {
       setError(saveError.message);
@@ -2206,25 +2743,36 @@ function SeoPage({ notify }) {
           <div className="admin-panel__heading"><div><h3>Global settings</h3><p>Defaults apply when a page or article has no custom metadata.</p></div></div>
           <div className="admin-form-grid seo-global-grid">
             <label className="admin-field">Site title
-              <input maxLength="120" value={settings.siteTitle} onChange={(event) => setSettings((current) => ({ ...current, siteTitle: event.target.value }))} required />
+              <input maxLength="120" disabled={saving} value={settings.siteTitle} onChange={(event) => { setSettings((current) => ({ ...current, siteTitle: event.target.value })); onDirtyChange(true); }} required />
+              <small className="settings-field-counter">{settings.siteTitle.length}/120 characters</small>
             </label>
             <label className="admin-field">Default share image
-              <input maxLength="2048" value={settings.defaultShareImage} onChange={(event) => setSettings((current) => ({ ...current, defaultShareImage: event.target.value }))} placeholder="https://… or /image.png" />
+              <input maxLength="2048" disabled={saving} value={settings.defaultShareImage} onChange={(event) => { setSettings((current) => ({ ...current, defaultShareImage: event.target.value })); onDirtyChange(true); }} placeholder="https://… or /image.png" />
+              <small className="settings-field-counter">{settings.defaultShareImage.length}/2048 characters</small>
             </label>
             <label className="admin-field admin-field--full">Default description
-              <textarea rows="3" maxLength="320" value={settings.defaultDescription} onChange={(event) => setSettings((current) => ({ ...current, defaultDescription: event.target.value }))} />
-              <small>{settings.defaultDescription.length}/320 characters</small>
+              <textarea rows="3" maxLength="320" disabled={saving} value={settings.defaultDescription} onChange={(event) => { setSettings((current) => ({ ...current, defaultDescription: event.target.value })); onDirtyChange(true); }} />
+              <small className="settings-field-counter">{settings.defaultDescription.length}/320 characters</small>
             </label>
-            <label className="admin-field">Google Analytics 4 Measurement ID
-              <input maxLength="30" value={settings.googleAnalyticsId} onChange={(event) => setSettings((current) => ({ ...current, googleAnalyticsId: event.target.value }))} placeholder="G-XXXXXXXXXX" />
+            <label className="admin-field">Google Analytics ID
+              <input maxLength="30" disabled={saving} value={settings.googleAnalyticsId || ""} onChange={(event) => { setSettings((current) => ({ ...current, googleAnalyticsId: event.target.value })); onDirtyChange(true); }} placeholder="G-XXXXXXXXXX" />
+              <small className="settings-field-counter">{(settings.googleAnalyticsId || "").length}/30 characters</small>
             </label>
-            <label className="admin-field">Google Search Console verification code
-              <input maxLength="256" value={settings.googleSearchConsoleCode} onChange={(event) => setSettings((current) => ({ ...current, googleSearchConsoleCode: event.target.value }))} placeholder="Verification content value" />
+            <label className="admin-field">Search Console verification code
+              <input maxLength="256" disabled={saving} value={settings.googleSearchConsoleCode || ""} onChange={(event) => { setSettings((current) => ({ ...current, googleSearchConsoleCode: event.target.value })); onDirtyChange(true); }} />
+              <small className="settings-field-counter">{(settings.googleSearchConsoleCode || "").length}/256 characters</small>
             </label>
           </div>
         </section>
         <section className="admin-panel">
-          <div className="admin-panel__heading"><div><h3>Page metadata</h3><p>Leave a field empty to use its built-in page metadata.</p></div></div>
+          <div className="admin-panel__heading"><div><h3>Sitemap and robots</h3><p>Check that search crawlers can access these endpoints.</p></div></div>
+          <div className="settings-crawler-status">
+            <a href="/sitemap.xml" target="_blank" rel="noreferrer"><strong>sitemap.xml</strong><span>Available</span></a>
+            <a href="/robots.txt" target="_blank" rel="noreferrer"><strong>robots.txt</strong><span>Available</span></a>
+          </div>
+        </section>
+        <section className="admin-panel">
+          <div className="admin-panel__heading"><div><h3>Pages</h3><p>Leave a field empty to use its built-in page metadata.</p></div></div>
           <div className="seo-page-list">
             {settings.pages.map((page) => (
               <details key={page.path} className="seo-page-item">
@@ -2234,25 +2782,230 @@ function SeoPage({ notify }) {
                 </summary>
                 <div className="seo-page-item__fields">
                   <label className="admin-field">Meta title
-                    <input maxLength="60" value={page.metaTitle} onChange={(event) => updatePage(page.path, "metaTitle", event.target.value)} />
-                    <small>{page.metaTitle.length}/60 characters</small>
+                    <input maxLength="60" disabled={saving} value={page.metaTitle} onChange={(event) => updatePage(page.path, "metaTitle", event.target.value)} />
+                    <small className="settings-field-counter">{page.metaTitle.length}/60 characters</small>
                   </label>
                   <label className="admin-field">Meta description
-                    <textarea rows="3" maxLength="160" value={page.metaDescription} onChange={(event) => updatePage(page.path, "metaDescription", event.target.value)} />
-                    <small>{page.metaDescription.length}/160 characters</small>
+                    <textarea rows="3" maxLength="160" disabled={saving} value={page.metaDescription} onChange={(event) => updatePage(page.path, "metaDescription", event.target.value)} />
+                    <small className="settings-field-counter">{page.metaDescription.length}/160 characters</small>
                   </label>
                 </div>
               </details>
             ))}
           </div>
         </section>
-        <div className="admin-seo-save"><button type="submit" className="admin-button admin-button--primary" disabled={saving}>{saving ? "Saving…" : "Save SEO settings"}</button></div>
+        <div className="admin-seo-save"><button type="submit" className="admin-button admin-button--primary" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button></div>
       </form>
     </>
   );
 }
 
-export function AdminSection({ section }) {
+function StoreProfilePage({ notify, onDirtyChange = () => {}, saveActionRef }) {
+  const [settings, setSettings] = useState({
+    storeName: "Mitra Shop",
+    contactEmail: "",
+    phone: "",
+    address: "",
+    logo: "",
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api("/api/admin/settings/store-profile")
+      .then(({ settings: loadedSettings }) => setSettings((current) => ({ ...current, ...loadedSettings })))
+      .catch((loadError) => setError(loadError.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function updateField(field, value) {
+    setSettings((current) => ({ ...current, [field]: value }));
+    onDirtyChange(true);
+  }
+
+  async function save(event) {
+    event?.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const result = await api("/api/admin/settings/store-profile", {
+        method: "PUT",
+        body: JSON.stringify(settings),
+      });
+      setSettings(result.settings);
+      onDirtyChange(false);
+      notify("Store profile saved.");
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+    useSettingsSaveAction(saveActionRef, () => save());
+  }
+
+  if (loading) return <div className="admin-loading"><span className="admin-spinner" /> Loading store profile…</div>;
+  return (
+    <>
+      {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
+      <form className="admin-panel admin-form-stack" onSubmit={save}>
+        <div className="admin-panel__heading"><div><h3>Store profile</h3><p>Keep your store contact and identity details together.</p></div></div>
+        <div className="admin-form-grid">
+          <label className="admin-field">Store name
+            <input maxLength="120" disabled={saving} value={settings.storeName} onChange={(event) => updateField("storeName", event.target.value)} required />
+            <small className="settings-field-counter">{settings.storeName.length}/120 characters</small>
+          </label>
+          <label className="admin-field">Contact email
+            <input type="email" maxLength="254" disabled={saving} value={settings.contactEmail} onChange={(event) => updateField("contactEmail", event.target.value)} />
+            <small className="settings-field-counter">{settings.contactEmail.length}/254 characters</small>
+          </label>
+          <label className="admin-field">Phone
+            <input type="tel" maxLength="40" disabled={saving} value={settings.phone} onChange={(event) => updateField("phone", event.target.value)} />
+            <small className="settings-field-counter">{settings.phone.length}/40 characters</small>
+          </label>
+          <label className="admin-field">Logo URL
+            <input maxLength="2048" disabled={saving} value={settings.logo} onChange={(event) => updateField("logo", event.target.value)} placeholder="https://… or /logo.png" />
+            <small className="settings-field-counter">{settings.logo.length}/2048 characters</small>
+          </label>
+          <label className="admin-field admin-field--full">Address
+            <textarea rows="3" maxLength="1000" disabled={saving} value={settings.address} onChange={(event) => updateField("address", event.target.value)} />
+            <small className="settings-field-counter">{settings.address.length}/1000 characters</small>
+          </label>
+        </div>
+        <div className="admin-modal__actions settings-profile-save">
+          <button type="submit" className="admin-button admin-button--primary" disabled={saving}>
+            {saving ? "Saving…" : "Save changes"}
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+const settingsTabGroups = [
+  { label: "", tabs: [["general", "General", "store"]] },
+  { label: "Security and spam", tabs: [["recaptcha", "reCAPTCHA", "security"]] },
+  { label: "Integrations", tabs: [["integrations", "Integrations", "integrations"]] },
+  { label: "", tabs: [["seo", "SEO", "seo"]] },
+  { label: "Communication", tabs: [["emails", "Emails", "mail"], ["notifications", "Notifications", "bell"]] },
+];
+
+function SettingsPage({ tab, notify }) {
+  const router = useRouter();
+  const [unsaved, setUnsaved] = useState(false);
+  const [savingChanges, setSavingChanges] = useState(false);
+  const [discardKey, setDiscardKey] = useState(0);
+  const saveActionRef = useRef(null);
+  const previousTabRef = useRef(tab);
+  const confirmedNavigationRef = useRef(false);
+  const tabPath = (key) => `/admin/settings/${key}`;
+  const activeTab = settingsTabGroups.flatMap((group) => group.tabs).find(([key]) => key === tab)
+    || ["general", "General"];
+
+  useEffect(() => {
+    function guardNavigation(event) {
+      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!anchor || !unsaved || anchor.target === "_blank") return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin !== window.location.origin || destination.pathname === window.location.pathname) return;
+      if (!window.confirm("You have unsaved changes. Leave this settings tab without saving?")) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      confirmedNavigationRef.current = true;
+      setUnsaved(false);
+      event.preventDefault();
+      router.push(`${destination.pathname}${destination.search}${destination.hash}`);
+    }
+    document.addEventListener("click", guardNavigation, true);
+    return () => document.removeEventListener("click", guardNavigation, true);
+  }, [unsaved, router]);
+
+  useEffect(() => {
+    const previousTab = previousTabRef.current;
+    if (previousTab === tab) return;
+    if (unsaved && !confirmedNavigationRef.current
+      && !window.confirm("You have unsaved changes. Leave this settings tab without saving?")) {
+      router.replace(tabPath(previousTab));
+      return;
+    }
+    confirmedNavigationRef.current = false;
+    previousTabRef.current = tab;
+    setUnsaved(false);
+  }, [tab, unsaved, router]);
+
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    const warnBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [unsaved]);
+
+  async function saveChanges() {
+    if (!unsaved || savingChanges || !saveActionRef.current) return;
+    setSavingChanges(true);
+    try {
+      await saveActionRef.current();
+    } finally {
+      setSavingChanges(false);
+    }
+  }
+
+  function discardChanges() {
+    if (!unsaved) return;
+    setUnsaved(false);
+    setDiscardKey((current) => current + 1);
+  }
+
+  return (
+    <>
+      <div className="settings-layout">
+        <nav className="settings-tabs" aria-label="Settings tabs">
+          {settingsTabGroups.map((group) => (
+            <div className="settings-tabs__group" key={group.label || group.tabs[0][0]}>
+              {group.label && <h3>{group.label}</h3>}
+              {group.tabs.map(([key, label, icon]) => (
+                <a
+                  href={tabPath(key)}
+                  key={key}
+                  className={key === activeTab[0] ? "is-active" : ""}
+                  aria-current={key === activeTab[0] ? "page" : undefined}
+                >
+                  <LineIcon name={icon} /><span>{label}</span>
+                </a>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="settings-content">
+          <div className="settings-content__tab" key={discardKey}>
+            {tab === "general" && <StoreProfilePage notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
+            {tab === "recaptcha" && <IntegrationsPage mode="recaptcha" notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
+            {tab === "integrations" && <IntegrationsPage mode="third-party" notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
+            {tab === "seo" && <SeoPage notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
+            {tab === "emails" && <EmailsPage notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
+            {tab === "notifications" && <NotificationsPage notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
+          </div>
+          <div className="settings-save-bar">
+            <div className="settings-save-bar__status" aria-live="polite">{unsaved ? "Unsaved changes" : ""}</div>
+            <div className="settings-save-bar__actions">
+              <button type="button" className="admin-button admin-button--secondary" disabled={!unsaved || savingChanges} onClick={discardChanges}>Discard</button>
+              <button type="button" className="admin-button admin-button--primary" disabled={!unsaved || savingChanges || !saveActionRef.current} onClick={saveChanges}>
+                {savingChanges ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function AdminSection({ section, tab }) {
   const [toast, setToast] = useState(null);
   const notify = (message, type = "success") => setToast({ message, type });
   useEffect(() => {
@@ -2270,8 +3023,10 @@ export function AdminSection({ section }) {
   else if (section === "customers") content = <CustomersPage />;
   else if (section === "notifications") content = <NotificationsPage notify={notify} />;
   else if (section === "emails") content = <EmailsPage notify={notify} />;
+  else if (section === "integrations") content = <IntegrationsPage notify={notify} />;
   else if (section === "seo") content = <SeoPage notify={notify} />;
   else if (section === "analytics") content = <AnalyticsPage />;
+  else if (section === "settings") content = <SettingsPage tab={tab} notify={notify} />;
   else content = <DashboardPage />;
   return <>{content}<Toast toast={toast} dismiss={() => setToast(null)} /></>;
 }

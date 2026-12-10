@@ -3,7 +3,9 @@ import { connectToDatabase } from "../../../../../src/lib/db.js";
 import { revalidateStorefront } from "../../../../../src/lib/revalidateStorefront.js";
 import { productSchema } from "../../../../../src/lib/adminSchemas.js";
 import { databaseError, readJson, validationError } from "../../../../../src/lib/http.js";
+import { getAvailableProjectSlug } from "../../../../../src/lib/projectSlugAvailability.js";
 import Product from "../../../../../src/models/Product.js";
+import ProductSlugRedirect from "../../../../../src/models/ProductSlugRedirect.js";
 import Category from "../../../../../src/models/Category.js";
 import mongoose from "mongoose";
 
@@ -18,15 +20,44 @@ export async function PATCH(request, context) {
     await connectToDatabase();
     const { id } = await context.params;
     if (!mongoose.isValidObjectId(id)) return Response.json({ error: "Invalid product id." }, { status: 400 });
+    const existing = await Product.findById(id).select("slug type").lean();
+    if (!existing) return Response.json({ error: "Product not found." }, { status: 404 });
     if (!(await Category.exists({ _id: parsed.data.category }))) {
       return Response.json({ error: "Select an existing category." }, { status: 400 });
     }
-    const item = await Product.findByIdAndUpdate(id, parsed.data, { new: true, runValidators: true });
-    if (!item) return Response.json({ error: "Product not found." }, { status: 404 });
+    const data = { ...parsed.data };
+    if (data.type === "project") {
+      data.slug = await getAvailableProjectSlug(data.slug, existing._id);
+    } else if (await ProductSlugRedirect.exists({ oldSlug: data.slug, productId: { $ne: existing._id } })) {
+      return Response.json({ error: "This slug is reserved to preserve an existing project URL." }, { status: 409 });
+    }
+
+    const shouldRedirectOldSlug = Boolean(
+      existing.slug
+      && existing.slug !== data.slug
+      && (existing.type === "project" || data.type === "project"),
+    );
+    if (shouldRedirectOldSlug) {
+      await ProductSlugRedirect.findOneAndUpdate(
+        { oldSlug: existing.slug, productId: existing._id },
+        { $setOnInsert: { oldSlug: existing.slug, productId: existing._id } },
+        { upsert: true },
+      );
+    }
+
+    const item = await Product.findOneAndUpdate(
+      { _id: existing._id, slug: existing.slug },
+      data,
+      { new: true, runValidators: true },
+    );
+    if (!item) return Response.json({ error: "This item changed while you were editing it. Reload and try again." }, { status: 409 });
+    await ProductSlugRedirect.deleteOne({ oldSlug: data.slug, productId: existing._id });
     revalidateStorefront();
     return Response.json({ item });
   } catch (error) {
-    if (error.code === 11000) return Response.json({ error: "A product with this slug already exists." }, { status: 409 });
+    if (error.code === 11000) {
+      return Response.json({ error: "A product slug already exists or is reserved for an older project URL." }, { status: 409 });
+    }
     return databaseError(error);
   }
 }
@@ -40,6 +71,7 @@ export async function DELETE(request, context) {
     if (!mongoose.isValidObjectId(id)) return Response.json({ error: "Invalid product id." }, { status: 400 });
     const item = await Product.findByIdAndDelete(id);
     if (!item) return Response.json({ error: "Product not found." }, { status: 404 });
+    await ProductSlugRedirect.deleteMany({ productId: item._id });
     revalidateStorefront();
     return Response.json({ ok: true });
   } catch (error) {

@@ -1,5 +1,5 @@
-import { AdminSection } from "../../../../src/AdminWorkspace.jsx";
+import { redirect } from "next/navigation";
 
 export default function AdminEmailsPage() {
-  return <AdminSection section="emails" />;
+  redirect("/admin/settings/emails");
 }

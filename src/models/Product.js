@@ -19,11 +19,13 @@ const productSchema = new mongoose.Schema({
   status: { type: String, enum: ["draft", "published"], default: "draft" },
   rating: { type: Number, default: 0, min: 0, max: 5 },
   reviews: { type: Number, default: 0, min: 0 },
+  views: { type: Number, default: 0, min: 0 },
   badge: { type: String, default: "" },
 }, { timestamps: true });
 
 productSchema.index({ name: "text", slug: "text", brand: "text" });
 productSchema.index({ category: 1, status: 1, type: 1 });
+productSchema.index({ type: 1, views: -1, updatedAt: -1 });
 productSchema.index({ sku: 1 }, { partialFilterExpression: { sku: { $type: "string", $gt: "" } } });
 
 export default mongoose.models.Product || mongoose.model("Product", productSchema);

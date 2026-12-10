@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 
 const AuthContext = createContext(null);
 
@@ -105,14 +106,15 @@ export function AuthProvider({ children }) {
     addressesLoading,
     addressesError,
 
-    async login({ identifier, password, recaptchaToken = null }) {
+    async login({ identifier, password }) {
       try {
-        const response = await fetch("/api/customer/auth", {
+        const { response, data } = await submitWithRecaptcha("login", (recaptchaToken) => fetch("/api/customer/auth", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: "login", identifier, password, recaptchaToken }),
-        });
-        const result = await readResponse(response);
+        }));
+        if (!response.ok) throw new Error(data.error || "The request could not be completed.");
+        const result = data;
         authRequestVersion.current += 1;
         setUser(result.customer);
         setAuthError("");
@@ -123,14 +125,15 @@ export function AuthProvider({ children }) {
       }
     },
 
-    async signup({ fullName, email, mobile, password, recaptchaToken = null }) {
+    async signup({ fullName, email, mobile, password }) {
       try {
-        const response = await fetch("/api/customer/auth", {
+        const { response, data } = await submitWithRecaptcha("signup", (recaptchaToken) => fetch("/api/customer/auth", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: "signup", fullName, email, mobile, password, recaptchaToken }),
-        });
-        const result = await readResponse(response);
+        }));
+        if (!response.ok) throw new Error(data.error || "The request could not be completed.");
+        const result = data;
         authRequestVersion.current += 1;
         setUser(result.customer);
         setAuthError("");

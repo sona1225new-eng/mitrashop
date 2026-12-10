@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { connectToDatabase } from "./db.js";
 import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "./seoDefaults.js";
+import { getIntegrationToggles } from "./integrations.js";
 import SeoSettings from "../models/SeoSettings.js";
 import Article from "../models/Article.js";
 
@@ -30,11 +31,24 @@ export const getSeoSettings = cache(async () => {
   try {
     await connectToDatabase();
     const stored = await SeoSettings.findOne({ key: "global" }).lean();
-    if (!stored) return defaults;
+    const toggles = await getIntegrationToggles();
+    if (!stored) {
+      return {
+        ...defaults,
+        googleAnalyticsId: toggles.googleAnalyticsId,
+        googleSearchConsoleCode: toggles.googleSearchConsoleCode,
+        googleAnalyticsEnabled: toggles.googleAnalytics,
+        googleSearchConsoleEnabled: toggles.searchConsole,
+      };
+    }
     const storedPages = new Map((stored.pages || []).map((page) => [page.path, page]));
     return {
       ...defaults,
       ...stored,
+      googleAnalyticsId: stored.googleAnalyticsId || toggles.googleAnalyticsId,
+      googleSearchConsoleCode: stored.googleSearchConsoleCode || toggles.googleSearchConsoleCode,
+      googleAnalyticsEnabled: toggles.googleAnalytics,
+      googleSearchConsoleEnabled: toggles.searchConsole,
       pages: SEO_PAGE_DEFINITIONS.map((definition) => ({
         ...definition,
         metaTitle: storedPages.get(definition.path)?.metaTitle || "",
@@ -61,7 +75,9 @@ export function buildMetadata({ settings, path = "/", title, titleIsExact = fals
   const resolvedDescription = pageSettings.metaDescription || description || settings?.defaultDescription || "";
   const shareImage = image || settings?.defaultShareImage;
   const imageUrl = shareImage ? absoluteUrl(shareImage) : undefined;
-  const verificationCode = settings?.googleSearchConsoleCode?.trim();
+  const verificationCode = settings?.googleSearchConsoleEnabled !== false
+    ? settings?.googleSearchConsoleCode?.trim()
+    : "";
   return {
     metadataBase: new URL(`${getSiteOrigin()}/`),
     title: resolvedTitle,

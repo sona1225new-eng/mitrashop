@@ -1,35 +1,57 @@
 export const PRODUCT_CSV_HEADERS = [
   "name",
   "slug",
-  "category",
+  "categoryId",
+  "categoryName",
+  "price",
+  "mrp",
+  "stock",
+  "sku",
+  "status",
+  "description",
+  "imageUrl",
+  "createdAt",
+];
+
+export const REQUIRED_PRODUCT_IMPORT_HEADERS = [
+  "name",
+  "slug",
   "price",
   "mrp",
   "stock",
   "sku",
   "description",
-  "imageUrl",
+  "imageurl",
 ];
 
-function encodeCsvCell(value) {
+export function encodeCsvCell(value) {
   const text = String(value ?? "");
   return /[",\r\n]/.test(text) || /^\s|\s$/.test(text)
     ? `"${text.replace(/"/g, '""')}"`
     : text;
 }
 
-export function createSampleCsv() {
+export function serializeCsv(rows, { includeBom = false } = {}) {
+  const csv = rows.map((row) => row.map(encodeCsvCell).join(",")).join("\r\n") + "\r\n";
+  return includeBom ? `\uFEFF${csv}` : csv;
+}
+
+export function createSampleCsv(category = null) {
   const sample = [
     "Sample LED Kit",
     "sample-led-kit",
-    "replace-with-existing-category",
+    category?._id ? String(category._id) : "",
+    category?.name || "",
     "499",
     "599",
     "10",
     "SAMPLE-001",
+    "draft",
     "A compact starter kit, ideal for a first project.",
     "https://example.com/sample-led-kit.jpg",
+    "",
   ];
-  return [PRODUCT_CSV_HEADERS, sample].map((row) => row.map(encodeCsvCell).join(",")).join("\r\n") + "\r\n";
+  return serializeCsv([PRODUCT_CSV_HEADERS, sample], { includeBom: true });
 }
 
 export function parseCsv(input) {

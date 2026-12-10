@@ -65,8 +65,56 @@ Required values in `.env.local` (never commit that file):
 | `MONGODB_DB` | Optional database name; defaults to `mitrashop` when blank or unset. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Initial admin account for `npm run seed`; password must be at least 12 characters. |
 | `ADMIN_JWT_SECRET` | At least 32 characters; signs admin/customer session cookies. |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed admin image uploads (optional until uploads are used). |
+| `INTEGRATION_ENCRYPTION_KEY` | Base64url-encoded 32-byte key used to encrypt integration secrets stored in MongoDB. Keep the same value in local and Vercel environments; back it up securely and do not rotate it without re-encrypting stored secrets. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed admin image uploads and customer order-request photos (optional until uploads are used). |
+| `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | Optional reCAPTCHA fallback credentials. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Optional Resend fallback credentials. |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `GOOGLE_SEARCH_CONSOLE_CODE` | Optional Google Analytics and Search Console fallback values. Existing SEO settings remain supported. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google Sign-In fallback credentials. |
 | `NEXT_PUBLIC_SITE_URL` | Public site origin used for canonical links, social metadata, `robots.txt`, and `sitemap.xml`. |
+
+Admin Integrations can store provider credentials encrypted in MongoDB. When a database value is not set, the app continues to use the corresponding server environment variable (including `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` for the public reCAPTCHA key). Never commit `.env.local` or the generated encryption key.
+
+### Google customer sign-in
+
+1. In Google Cloud Console, configure the OAuth consent screen and create an OAuth 2.0 Client ID of type **Web application**.
+2. Add these authorized redirect URIs, replacing the production example with the exact origin in `NEXT_PUBLIC_SITE_URL`:
+   - `https://<live-domain>/api/customer/auth/google/callback`
+   - `http://localhost:3000/api/customer/auth/google/callback`
+3. In Admin → Integrations → Google Sign-In, save the Client ID and Client Secret and enable the provider. The encrypted integration settings require `INTEGRATION_ENCRYPTION_KEY`; `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` remain supported as environment fallbacks.
+4. The Customer schema declares a unique sparse index on `googleId`. If production disables Mongoose auto-indexing, create it once before enabling Google Sign-In with `db.customers.createIndex({ googleId: 1 }, { unique: true, sparse: true })`.
+5. The callback validates Google’s signed ID token, nonce, and verified email; uses OAuth state plus PKCE; and issues the same `mitra_customer_session` cookie as password sign-in. Existing customers with the same verified email are linked rather than duplicated.
+
+### Ready-made project slugs
+
+Project slugs are generated from the title, can be edited in Admin → Ready-made projects, and receive a `-2`, `-3`, etc. suffix when needed. Changing a project slug stores a permanent redirect from its previous `/product/<slug>` URL. If Mongoose auto-indexing is disabled, create the redirect uniqueness index once with `db.productslugredirects.createIndex({ oldSlug: 1 }, { unique: true })` before accepting slug edits.
+
+The one-time backfill is dry-run by default; review its proposed IDs/slugs, back up MongoDB, and pass `--apply` to update only projects with empty slugs:
+
+```powershell
+node --env-file=.env.local scripts/backfill-project-slugs.mjs
+node --env-file=.env.local scripts/backfill-project-slugs.mjs --apply
+```
+
+### Product CSV import/export
+
+Admin → Products can export current search/category/status filters or all products (ready-made projects are excluded). CSV columns are `name,slug,categoryId,categoryName,price,mrp,stock,sku,status,description,imageUrl,createdAt`; exports include a UTF-8 BOM and quote commas, quotes, and embedded newlines. Bulk import accepts category IDs, with category slug/name and the legacy `category` column as fallbacks; blank category cells preserve uncategorized products. Use Update existing to round-trip exported products; an exported `status` is preserved, while older imports without that column create drafts.
+
+### Cart stock and product views
+
+The browser cart keeps one line per product and caps quantity using the latest catalog stock when the cart is reconciled. Checkout remains authoritative and validates/decrements stock in MongoDB. Product view counts are stored on published products; a first-party HttpOnly visitor cookie is hashed before daily deduplication. Known bot user agents and authenticated admins are excluded, though user-agent filtering is best-effort.
+
+If MongoDB auto-index creation is disabled, create the view deduplication and TTL indexes once before enabling production view counting:
+
+```javascript
+db.productviews.createIndex(
+  { productId: 1, visitorHash: 1, day: 1 },
+  { unique: true }
+)
+db.productviews.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+```
+
+MongoDB TTL deletion is eventual; the unique compound index is what prevents repeat counts for the same visitor, product, and UTC day. The `products` collection also benefits from `{ type: 1, views: -1, updatedAt: -1 }` for Admin → Products “Most viewed” sorting.
 
 Seed script existing product/category records ko slug ke basis par duplicate kiye bina insert karta hai; existing catalog records overwrite nahi hote. It also creates/refreshes the configured admin password hash.
 
@@ -90,6 +138,7 @@ public/                      Static brand logos/assets
 src/models/                  MongoDB Article, Category, Product, Order, Customer, and Admin models
 src/lib/                     Database, admin auth, validation, and catalog helpers
 scripts/seed.mjs             Idempotent catalog/admin seed
+scripts/backfill-project-slugs.mjs  Dry-run-first project slug migration
 admin.css                    Scoped purple admin panel styles
 styles.css                   Base/legacy global styles
 landing-page-two.css         Homepage/header/footer styling

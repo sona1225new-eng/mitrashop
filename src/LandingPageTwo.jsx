@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
 import { useStorefrontData, productImageUrl } from "./StorefrontData.jsx";
-import { executeRecaptcha } from "./lib/useRecaptcha.js";
+import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 
 const imageUrl = (image, width = 700) => productImageUrl(image, width, 82);
 
@@ -666,8 +666,10 @@ function CategorySection() {
 }
 
 export function ProductCard({ product }) {
-  const { addToCart, toggleWishlist, wishlist } = useShopStore();
+  const { addToCart, getCartQuantity, toggleWishlist, wishlist } = useShopStore();
   const isSaved = wishlist.some((item) => item.id === product.id);
+  const cartQuantity = getCartQuantity(product.id);
+  const inStock = Number.isFinite(product.stock) ? product.stock > 0 : product.inStock !== false;
   return (
     <article className="l2-product">
       <div className="l2-product__media">
@@ -679,9 +681,10 @@ export function ProductCard({ product }) {
         <p>{product.category}</p>
         <h3><Link href={`/product/${product.id}`}>{product.name}</Link></h3>
         <div className="l2-product__rating"><span>★★★★★</span><small>{product.reviews} reviews</small></div>
+        {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
         <div className="l2-product__buy">
           <div><strong>{rupees(product.price)}</strong>{product.oldPrice && <del>{rupees(product.oldPrice)}</del>}</div>
-          <button type="button" aria-label={`Add ${product.name} to cart`} onClick={() => addToCart(product)}>Add to cart</button>
+          <button type="button" disabled={!inStock} aria-label={`Add ${product.name} to cart`} onClick={() => addToCart(product)}>Add to cart</button>
         </div>
       </div>
     </article>
@@ -740,13 +743,11 @@ function Services() {
     setContactBusy(true);
     setContactStatus({ type: "", text: "" });
     try {
-      const recaptchaToken = await executeRecaptcha("contact");
-      const response = await fetch("/api/contact", {
+      const { response, data: result } = await submitWithRecaptcha("contact", (recaptchaToken) => fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...contact, recaptchaToken }),
-      });
-      const result = await response.json().catch(() => ({}));
+      }));
       if (!response.ok) throw new Error(result.error || "Could not send your message.");
       setContact({ name: "", email: "", subject: "", message: "" });
       setContactStatus({ type: "success", text: "Message sent! Our maker support team will reply soon." });
@@ -784,7 +785,7 @@ function Services() {
           <textarea rows={3} placeholder="How can we help with your build?" aria-label="Message" value={contact.message} onChange={(e) => setContact((c) => ({ ...c, message: e.target.value }))} required minLength={5} />
           <div className="l2-contact-card__foot">
             <button className="l2-button l2-button--primary" type="submit" disabled={contactBusy}>
-              {contactBusy ? "Sending..." : "Send message"} <Icon name="arrow" />
+              {contactBusy ? "Loading..." : "Send message"} <Icon name="arrow" />
             </button>
           </div>
         </form>
@@ -911,13 +912,11 @@ export function Footer() {
     setNewsletterBusy(true);
     setNewsletterStatus({ type: "", text: "" });
     try {
-      const recaptchaToken = await executeRecaptcha("newsletter");
-      const response = await fetch("/api/newsletter", {
+      const { response, data: result } = await submitWithRecaptcha("newsletter", (recaptchaToken) => fetch("/api/newsletter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: newsletterEmail.trim(), recaptchaToken }),
-      });
-      const result = await response.json().catch(() => ({}));
+      }));
       if (!response.ok) throw new Error(result.error || "Could not subscribe.");
       setNewsletterEmail("");
       setNewsletterStatus({ type: "success", text: result.message || "Subscribed!" });
@@ -936,7 +935,7 @@ export function Footer() {
           <div><h3>Shop</h3><a href="#categories">Development Boards</a><a href="#categories">Components</a><a href="#categories">Sensors</a><a href="#categories">Robotics</a><a href="#categories">Tools & Equipment</a></div>
           <div><h3>Help</h3><a href="#support">Shipping</a><a href="#support">Returns</a><a href="#support">Track order</a><a href="#support">Contact us</a><a href="#support">FAQs</a></div>
           <div><h3>Company</h3><a href="#top">About Mitra Shop</a><a href="#tutorials">Project inspiration</a><a href="/blog">Journal</a><a href="#support">Privacy</a><a href="#support">Terms</a></div>
-          <div className="l2-footer__newsletter"><h3>Stay curious</h3><p>Get project ideas and occasional shop updates.</p><form onSubmit={submitNewsletter}><input type="email" placeholder="Email address" aria-label="Email address" value={newsletterEmail} onChange={(e) => setNewsletterEmail(e.target.value)} required /><button type="submit" aria-label="Subscribe" disabled={newsletterBusy}>→</button></form>{newsletterStatus.text && <small className={`l2-newsletter-msg l2-newsletter-msg--${newsletterStatus.type}`} role="status">{newsletterStatus.text}</small>}</div>
+          <div className="l2-footer__newsletter"><h3>Stay curious</h3><p>Get project ideas and occasional shop updates.</p><form onSubmit={submitNewsletter}><input type="email" placeholder="Email address" aria-label="Email address" value={newsletterEmail} onChange={(e) => setNewsletterEmail(e.target.value)} required /><button type="submit" aria-label={newsletterBusy ? "Loading..." : "Subscribe"} disabled={newsletterBusy}>{newsletterBusy ? "Loading..." : "→"}</button></form>{newsletterStatus.text && <small className={`l2-newsletter-msg l2-newsletter-msg--${newsletterStatus.type}`} role="status">{newsletterStatus.text}</small>}</div>
         </div>
         <div className="l2-footer__bottom"><span>© {new Date().getFullYear()} Mitra Shop. All rights reserved.</span><div><a href="#top">Instagram</a><a href="#top">YouTube</a><a href="#top">LinkedIn</a></div></div>
       </div>
@@ -1045,7 +1044,7 @@ function ShoppingBenefits() {
 
 function ReadyMadeProjects() {
   const { products } = useStorefrontData();
-  const { addToCart } = useShopStore();
+  const { addToCart, getCartQuantity } = useShopStore();
   const router = useRouter();
   const railRef = useRef(null);
 
@@ -1106,6 +1105,7 @@ function ReadyMadeProjects() {
             const mrp = project.mrp ?? project.oldPrice;
             const level = project.level || "Beginner";
             const levelTone = level.toLowerCase();
+            const cartQuantity = getCartQuantity(project.id);
 
             return (
               <article
@@ -1157,11 +1157,13 @@ function ReadyMadeProjects() {
                       {mrp && mrp > project.price ? <del>{rupees(mrp)}</del> : null}
                     </div>
                   </div>
+                  {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
 
                   <div className="l2-ready-card__actions">
                     <button
                       type="button"
                       className="l2-ready-card__atc"
+                      disabled={Number.isFinite(project.stock) && project.stock <= 0}
                       onClick={(e) => {
                         e.stopPropagation();
                         addToCart(project);

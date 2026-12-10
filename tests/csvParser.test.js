@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bulkImportRowSchema } from "../src/lib/adminSchemas.js";
-import { createSampleCsv, parseCsv, PRODUCT_CSV_HEADERS } from "../src/lib/csvParser.js";
+import { createSampleCsv, parseCsv, PRODUCT_CSV_HEADERS, REQUIRED_PRODUCT_IMPORT_HEADERS, serializeCsv } from "../src/lib/csvParser.js";
 
 test("parses BOM, quoted commas, escaped quotes, and embedded newlines", () => {
   const parsed = parseCsv('\uFEFFname,description\r\n"Kit, A","First line\r\nSecond line with ""quotes"""\r\n');
@@ -21,12 +21,26 @@ test("reports extra columns and rejects malformed quoting and duplicate headers"
   assert.throws(() => parseCsv("name,NAME\nKit,kit"), /duplicate headers/i);
 });
 
-test("sample CSV includes every required import column and can be parsed", () => {
-  const parsed = parseCsv(createSampleCsv());
+test("sample CSV uses an actual category ID, export-compatible headers, and a UTF-8 BOM", () => {
+  const category = { _id: "65f000000000000000000001", name: "हिंदी, Parts" };
+  const sample = createSampleCsv(category);
+  const parsed = parseCsv(sample);
+  assert.equal(sample.charCodeAt(0), 0xfeff);
   assert.deepEqual(parsed.headers, PRODUCT_CSV_HEADERS.map((header) => header.toLowerCase()));
+  assert.ok(REQUIRED_PRODUCT_IMPORT_HEADERS.every((header) => parsed.headers.includes(header)));
   assert.equal(parsed.rows.length, 1);
   assert.equal(parsed.rows[0].values.name, "Sample LED Kit");
+  assert.equal(parsed.rows[0].values.categoryid, category._id);
+  assert.equal(parsed.rows[0].values.categoryname, category.name);
+  assert.equal(parsed.rows[0].values.status, "draft");
   assert.equal(parsed.rows[0].values.description, "A compact starter kit, ideal for a first project.");
+});
+
+test("CSV output safely quotes Hindi, commas, quotes, and embedded newlines", () => {
+  assert.equal(
+    serializeCsv([["description"], ['हिंदी, "special"\nline 2']], { includeBom: true }),
+    '\uFEFFdescription\r\n"हिंदी, ""special""\nline 2"\r\n',
+  );
 });
 
 test("bulk import rows validate required numeric fields and MRP", () => {
@@ -45,6 +59,11 @@ test("bulk import rows validate required numeric fields and MRP", () => {
   assert.equal(parsed.success, true);
   assert.equal(parsed.data.mrp, null);
   assert.equal(parsed.data.stock, 0);
+  const exportRow = bulkImportRowSchema.safeParse({ ...row, category: "", categoryId: "65f000000000000000000001", categoryName: "Parts", status: "published" });
+  assert.equal(exportRow.success, true);
+  assert.equal(exportRow.data.status, "published");
+  assert.equal(bulkImportRowSchema.safeParse({ ...row, category: "", categoryId: "", categoryName: "" }).success, true);
+  assert.equal(bulkImportRowSchema.safeParse({ ...row, status: "queued" }).success, false);
   assert.equal(bulkImportRowSchema.safeParse({ ...row, price: "" }).success, false);
   assert.equal(bulkImportRowSchema.safeParse({ ...row, mrp: "400" }).success, false);
 });

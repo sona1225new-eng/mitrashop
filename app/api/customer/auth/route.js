@@ -43,7 +43,12 @@ export async function POST(request) {
   if (!parsed.success) return validationError(parsed.error);
   if (parsed.data.mode === "signup" || parsed.data.mode === "login") {
     const captcha = await verifyRecaptcha(parsed.data.recaptchaToken, parsed.data.mode);
-    if (!captcha.ok) return Response.json({ error: "Spam check failed" }, { status: 400 });
+    if (!captcha.ok) {
+      return Response.json(
+        { error: captcha.temporary ? captcha.error : "Spam check failed" },
+        { status: captcha.temporary ? 503 : 400 },
+      );
+    }
   }
   try {
     await connectToDatabase();
@@ -54,7 +59,12 @@ export async function POST(request) {
     if (input.mode === "legacy") {
       legacyCustomer = await Customer.findOne({ email: input.email.toLowerCase() });
       const captcha = await verifyRecaptcha(input.recaptchaToken, legacyCustomer?.passwordHash ? "login" : "signup");
-      if (!captcha.ok) return Response.json({ error: "Spam check failed" }, { status: 400 });
+      if (!captcha.ok) {
+        return Response.json(
+          { error: captcha.temporary ? captcha.error : "Spam check failed" },
+          { status: captcha.temporary ? 503 : 400 },
+        );
+      }
     }
 
     if (input.mode === "signup") {
@@ -111,7 +121,13 @@ export async function POST(request) {
     const token = await createCustomerToken(customer);
     const response = NextResponse.json({
       ok: true,
-      customer: { id: String(customer._id), fullName: customer.fullName, email: customer.email, mobile: customer.mobile },
+      customer: {
+        id: String(customer._id),
+        fullName: customer.fullName,
+        email: customer.email,
+        mobile: customer.mobile,
+        profilePhotoUrl: customer.profilePhotoUrl || "",
+      },
     });
     response.cookies.set("mitra_customer_session", token, COOKIE_OPTIONS);
     return response;

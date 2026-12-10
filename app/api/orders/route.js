@@ -48,7 +48,10 @@ export async function POST(request) {
 
   const captcha = await verifyRecaptcha(parsed.data.recaptchaToken, "checkout");
   if (!captcha.ok) {
-    return Response.json({ error: "Spam check failed" }, { status: 400 });
+    return Response.json(
+      { error: captcha.temporary ? captcha.error : "Spam check failed" },
+      { status: captcha.temporary ? 503 : 400 },
+    );
   }
 
   try {

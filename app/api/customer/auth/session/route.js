@@ -7,7 +7,7 @@ export async function GET() {
   if (!session) return Response.json({ error: "Customer login required." }, { status: 401 });
   try {
     await connectToDatabase();
-    const customer = await Customer.findById(session.sub).select("fullName email mobile").lean();
+    const customer = await Customer.findById(session.sub).select("fullName email mobile profilePhotoUrl").lean();
     if (!customer) return Response.json({ error: "Customer account was not found." }, { status: 401 });
     return Response.json({
       customer: {
@@ -15,6 +15,7 @@ export async function GET() {
         fullName: customer.fullName,
         email: customer.email,
         mobile: customer.mobile,
+        profilePhotoUrl: customer.profilePhotoUrl || "",
       },
     });
   } catch (error) {

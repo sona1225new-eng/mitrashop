@@ -20,7 +20,11 @@ const customerSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   mobile: { type: String, default: "" },
   passwordHash: { type: String, default: "" },
+  googleId: { type: String, trim: true, default: undefined },
+  profilePhotoUrl: { type: String, default: "" },
   addresses: { type: [addressSchema], default: [] },
 }, { timestamps: true });
+
+customerSchema.index({ googleId: 1 }, { unique: true, sparse: true });
 
 export default mongoose.models.Customer || mongoose.model("Customer", customerSchema);

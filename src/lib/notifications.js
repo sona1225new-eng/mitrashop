@@ -11,6 +11,7 @@ import {
   orderStatusEmail,
   welcomeEmail,
 } from "./emailTemplates.js";
+import { isNotificationChannelEnabled } from "./notificationSettings.js";
 
 export const NOTIFICATION_EVENT_LABELS = [
   { key: "order_placed", label: "Order placed", audience: "Customer & Admin" },
@@ -42,7 +43,7 @@ export async function getNotificationSettings() {
 export async function createNotification({ userId = null, role, type, title, message, link = "" }) {
   try {
     const settings = await getNotificationSettings();
-    if (settings.events?.[type]?.inApp === false) return null;
+    if (!isNotificationChannelEnabled(settings.events, type, "inApp")) return null;
     return await Notification.create({
       userId: role === "customer" ? userId : null,
       role,

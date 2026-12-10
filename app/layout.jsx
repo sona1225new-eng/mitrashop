@@ -19,7 +19,7 @@ export const viewport = {
 
 export default async function RootLayout({ children }) {
   const settings = await getSeoSettings();
-  const analyticsId = settings.googleAnalyticsId;
+  const analyticsId = settings.googleAnalyticsEnabled ? settings.googleAnalyticsId : "";
   return (
     <html lang="en">
       <head>
