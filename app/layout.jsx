@@ -7,6 +7,7 @@ import { buildMetadata, getSeoSettings } from "../src/lib/seo.js";
 import { ShopStoreProvider } from "../src/ShopStore.jsx";
 import { AuthProvider } from "../src/AuthStore.jsx";
 import { StorefrontDataProvider } from "../src/StorefrontData.jsx";
+import MobileBottomNav from "../src/MobileBottomNav.jsx";
 
 export async function generateMetadata() {
   const settings = await getSeoSettings();
@@ -15,6 +16,7 @@ export async function generateMetadata() {
 
 export const viewport = {
   themeColor: "#f8f6ff",
+  viewportFit: "cover",
 };
 
 export default async function RootLayout({ children }) {
@@ -28,7 +30,7 @@ export default async function RootLayout({ children }) {
         <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
       </head>
       <body id="top">
-        <ShopStoreProvider><AuthProvider><StorefrontDataProvider value={{ categories: [], products: [], error: "", loading: true }}>{children}</StorefrontDataProvider></AuthProvider></ShopStoreProvider>
+        <ShopStoreProvider><AuthProvider><StorefrontDataProvider value={{ categories: [], products: [], error: "", loading: true }}>{children}<MobileBottomNav /></StorefrontDataProvider></AuthProvider></ShopStoreProvider>
         {analyticsId && (
           <>
             <Script src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(analyticsId)}`} strategy="afterInteractive" />
