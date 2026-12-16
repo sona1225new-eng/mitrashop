@@ -5,7 +5,7 @@ const articleSchema = new mongoose.Schema({
   slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
   type: { type: String, enum: ["blog", "tutorial"], required: true },
   excerpt: { type: String, default: "" },
-  content: { type: String, required: true },
+  content: { type: String, default: "" },
   coverImage: { type: String, default: "" },
   metaTitle: { type: String, default: "", trim: true, maxlength: 60 },
   metaDescription: { type: String, default: "", trim: true, maxlength: 160 },

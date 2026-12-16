@@ -42,7 +42,7 @@ export async function POST(request) {
     if (!mongoose.isValidObjectId(parsed.data.category)) {
       return Response.json({ error: "Select an existing category." }, { status: 400 });
     }
-    if (!(await Category.exists({ _id: parsed.data.category }))) {
+    if (parsed.data.category && (!mongoose.isValidObjectId(parsed.data.category) || !(await Category.exists({ _id: parsed.data.category })))) {
       return Response.json({ error: "Select an existing category." }, { status: 400 });
     }
     const data = syncLegacyProjectFields({ ...parsed.data });

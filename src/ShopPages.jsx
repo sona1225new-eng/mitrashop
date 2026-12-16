@@ -747,16 +747,29 @@ function ProductPage({ slug }) {
       .filter((item) => item && item.id !== product.id)
       .map((item) => [item.id, item])
   ).values()).slice(0, 12);
-  const specifications = product.specifications && typeof product.specifications === "object"
-    ? Object.entries(product.specifications)
-    : [];
+  const rawSpecs = product.specifications;
+  const specifications = Array.isArray(rawSpecs)
+    ? rawSpecs
+        .map((row) => [String(row?.label || "").trim(), row?.value ?? ""])
+        .filter(([label, value]) => label && value !== "" && value !== null && value !== undefined)
+    : rawSpecs && typeof rawSpecs === "object"
+      ? Object.entries(rawSpecs).filter(([, value]) => value !== "" && value !== null && value !== undefined)
+      : typeof rawSpecs === "string" && rawSpecs.trim()
+        ? rawSpecs.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+            const idx = line.indexOf(":");
+            return idx === -1 ? ["Detail", line] : [line.slice(0, idx).trim(), line.slice(idx + 1).trim()];
+          }).filter(([label, value]) => label && value)
+        : [];
   const manufacturer = typeof product.manufacturer === "string"
-    ? product.manufacturer
-    : product.brand || brandFor(product);
+    ? product.manufacturer.trim()
+    : product.brand !== undefined
+      ? String(product.brand || "").trim()
+      : brandFor(product);
   const manufacturerInfo = product.manufacturerInfo && typeof product.manufacturerInfo === "object"
-    ? Object.entries(product.manufacturerInfo)
+    ? Object.entries(product.manufacturerInfo).filter(([, value]) => value !== "" && value !== null && value !== undefined)
     : [];
-  const specificationRows = [...specifications, ...manufacturerInfo];
+  const weightRow = product.weight && String(product.weight).trim() ? [["Weight", String(product.weight).trim()]] : [];
+  const specificationRows = [...specifications, ...weightRow, ...manufacturerInfo];
   const features = Array.isArray(product.features)
     ? product.features
     : Array.isArray(product.highlights) ? product.highlights : [];
@@ -843,36 +856,43 @@ function ProductPage({ slug }) {
         : <div className="shop-product-empty-reviews"><span aria-hidden="true">▤</span><strong>No reviews yet</strong><p>Be the first verified customer to review this product.</p></div>}
     </>
   );
-  const tabContent = activeTab === "description"
+  const hasDescription = Boolean((product.description && String(product.description).trim()) || features.length > 0);
+  const hasSpecs = specificationRows.length > 0;
+  const hasWarranty = Boolean(product.warranty || product.warrantyDetails);
+  const hasAttachments = attachments.length > 0;
+  const availableTabs = [
+    ...(hasDescription ? [["description", "Description"]] : []),
+    ...(hasSpecs ? [["specifications", "Specifications"]] : []),
+    ...(hasWarranty ? [["warranty", "Warranty"]] : []),
+    ["reviews", "Reviews"],
+    ["qa", "Q&A"],
+    ...(hasAttachments ? [["attachments", "Attachments"]] : []),
+  ];
+  const effectiveTab = availableTabs.some(([id]) => id === activeTab) ? activeTab : (availableTabs[0]?.[0] || "reviews");
+
+  const tabContent = effectiveTab === "description"
     ? <div className="shop-product-description-copy">
-      <p>{product.description || "A detailed description is not available for this product yet."}</p>
-      <h3>Key features</h3>
-      {features.length > 0
-        ? <ul>{features.map((feature, index) => <li key={`${feature}-${index}`}>{typeof feature === "string" ? feature : feature.name || feature.label}</li>)}</ul>
-        : <p className="shop-product-empty-copy">Product highlights will be added soon.</p>}
+      {product.description && String(product.description).trim() && <p>{product.description}</p>}
+      {features.length > 0 && <>
+        <h3>Key features</h3>
+        <ul>{features.map((feature, index) => <li key={`${feature}-${index}`}>{typeof feature === "string" ? feature : feature.name || feature.label}</li>)}</ul>
+      </>}
     </div>
-    : activeTab === "specifications"
-      ? specificationRows.length > 0
-        ? <div className="shop-product-specifications">{specificationRows.map(([label, value], index) => <div className="shop-product-specifications__row" key={label} data-alternate={index % 2 === 1}><span>{label}</span><strong>{Array.isArray(value) ? value.join(", ") : String(value)}</strong></div>)}</div>
-        : <div className="shop-product-specifications">
-          {[["Brand", manufacturer], ["Category", product.category], ["SKU", product.sku || "Not listed"]].map(([label, value], index) => <div className="shop-product-specifications__row" key={label} data-alternate={index % 2 === 1}><span>{label}</span><strong>{value}</strong></div>)}
-          <p className="shop-product-empty-copy">Detailed specifications are not available yet.</p>
-        </div>
-      : activeTab === "warranty"
+    : effectiveTab === "specifications"
+      ? <div className="shop-product-specifications">{specificationRows.map(([label, value], index) => <div className="shop-product-specifications__row" key={label} data-alternate={index % 2 === 1}><span>{label}</span><strong>{Array.isArray(value) ? value.join(", ") : String(value)}</strong></div>)}</div>
+      : effectiveTab === "warranty"
         ? <div className="shop-product-warranty-copy"><strong>{product.warranty || "Warranty information"}</strong><p>{product.warrantyDetails || "Warranty coverage and terms will be confirmed with your order. Contact Mitra Shop support for assistance."}</p></div>
-        : activeTab === "reviews"
+        : effectiveTab === "reviews"
           ? reviewTabContent
-          : activeTab === "qa"
+          : effectiveTab === "qa"
             ? Array.isArray(product.questions) && product.questions.length > 0
               ? <div className="shop-product-qa-list">{product.questions.map((item, index) => <article key={item.id || index}><strong>Q: {item.question || item.q}</strong><p>{item.answer || item.a || "Answer pending."}</p></article>)}</div>
               : <p className="shop-product-empty-copy">No questions have been asked about this product yet.</p>
-            : attachments.length > 0
-              ? <ul className="shop-product-attachments">{attachments.map((attachment, index) => {
-                const name = typeof attachment === "string" ? attachment : attachment.name || attachment.label || `Attachment ${index + 1}`;
-                const href = typeof attachment === "object" ? attachment.url || attachment.href : null;
-                return <li key={`${name}-${index}`}>{href ? <a href={href} target="_blank" rel="noreferrer">{name}</a> : name}</li>;
-              })}</ul>
-              : <p className="shop-product-empty-copy">No attachments are available for this product.</p>;
+            : <ul className="shop-product-attachments">{attachments.map((attachment, index) => {
+              const name = typeof attachment === "string" ? attachment : attachment.name || attachment.label || `Attachment ${index + 1}`;
+              const href = typeof attachment === "object" ? attachment.url || attachment.href : null;
+              return <li key={`${name}-${index}`}>{href ? <a href={href} target="_blank" rel="noreferrer">{name}</a> : name}</li>;
+            })}</ul>;
 
   return (
     <div className="shop-container shop-product-page">
@@ -895,7 +915,14 @@ function ProductPage({ slug }) {
                   {imageLoading && <div className="shop-product-image-skeleton" aria-hidden="true" />}
                   <Image src={imageUrl(gallery[activeImage], 1100)} alt={product.name} fill sizes="(min-width: 1024px) 40vw, 100vw" unoptimized loading="eager" onLoad={() => setImageLoading(false)} onError={() => { setImageLoading(false); setImageFailed(true); }} />
                 </>
-                : <div className="shop-gallery__unavailable" role="img" aria-label={`${product.name} image unavailable`}>Product image unavailable</div>}
+                : <div className="shop-gallery__unavailable" role="img" aria-label={`${product.name} placeholder image`}>
+                  <svg viewBox="0 0 80 80" width="56" height="56" fill="none" stroke="#9f8fc0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="10" y="14" width="60" height="52" rx="8" />
+                    <circle cx="28" cy="31" r="5" />
+                    <path d="m14 56 16-16 11 11 11-13 14 18" />
+                  </svg>
+                  <span>No image available</span>
+                </div>}
               <div className="shop-gallery-actions">
                 <button className={`shop-gallery-action${saved ? " is-saved" : ""}`} type="button" aria-label={`${saved ? "Remove" : "Add"} ${product.name} ${saved ? "from" : "to"} wishlist`} aria-pressed={saved} onClick={() => toggleWishlist(product)}>{saved ? "♥" : "♡"}</button>
                 <button className="shop-gallery-action" type="button" aria-label={`Share ${product.name}`} onClick={shareProduct}>↗</button>
@@ -913,12 +940,12 @@ function ProductPage({ slug }) {
         <div className="shop-product-content">
           <section className="shop-product-overview">
             <div className="shop-product-overview__topline">
-              <span className="shop-product-brand">{manufacturer}</span>
+              {manufacturer ? <span className="shop-product-brand">{manufacturer}</span> : <span />}
               <span className={`shop-product-stock${unavailable ? " is-unavailable" : !hasStockData ? " is-unknown" : ""}`}><i />{stockLabel}</span>
             </div>
             <h1>{product.name}</h1>
             {product.type !== "project" && <div className="shop-product-counts"><small>{views.toLocaleString("en-IN")} views</small>{cartQuantity > 0 && <small>In cart: {cartQuantity}</small>}</div>}
-            <div className="shop-product-rating"><span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span><strong>{rating ? rating.toFixed(1) : "—"}</strong><a href="#product-information-panel" onClick={() => setActiveTab("reviews")}>{reviewCount} reviews</a><small>SKU: {selectedKitProduct.sku || "Not listed"}</small></div>
+            <div className="shop-product-rating"><span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span><strong>{rating ? rating.toFixed(1) : "—"}</strong><a href="#product-information-panel" onClick={() => setActiveTab("reviews")}>{reviewCount} reviews</a>{selectedKitProduct.sku ? <small>SKU: {selectedKitProduct.sku}</small> : null}</div>
             <div className="shop-product-price-card">
               <div className="shop-product-price-card__main">
                 <strong>{money(selectedKitProduct.price)}</strong>
@@ -964,10 +991,13 @@ function ProductPage({ slug }) {
             })}</div>
           </div>}
 
-          <div className="shop-product-meta">
-            <span><strong>Brand</strong>{manufacturer}</span>
-            <span><strong>Category</strong>{product.category}</span>
-          </div>
+          {(manufacturer || product.category || (Array.isArray(product.tags) && product.tags.length > 0)) && (
+            <div className="shop-product-meta">
+              {manufacturer && <span><strong>Brand</strong>{manufacturer}</span>}
+              {product.category && <span><strong>Category</strong>{product.category}</span>}
+              {Array.isArray(product.tags) && product.tags.length > 0 && <span><strong>Tags</strong>{product.tags.join(", ")}</span>}
+            </div>
+          )}
           {specificationRows.length > 0 && <div className="shop-product-spec-preview">
             {specificationRows.slice(0, 3).map(([label, value]) => <span key={label}><strong>{label}</strong>{Array.isArray(value) ? value.join(", ") : String(value)}</span>)}
           </div>}
@@ -1006,9 +1036,9 @@ function ProductPage({ slug }) {
 
       <section className="shop-product-information">
         <div className="shop-product-tabs" role="tablist" aria-label="Product information">
-          {[["description", "Description"], ["specifications", "Specifications"], ["warranty", "Warranty"], ["reviews", "Reviews"], ["qa", "Q&A"], ["attachments", "Attachments"]].map(([id, label]) => <button key={id} id={`product-tab-${id}`} className={activeTab === id ? "is-active" : ""} type="button" role="tab" aria-selected={activeTab === id} aria-controls="product-information-panel" onClick={() => setActiveTab(id)}>{label}</button>)}
+          {availableTabs.map(([id, label]) => <button key={id} id={`product-tab-${id}`} className={effectiveTab === id ? "is-active" : ""} type="button" role="tab" aria-selected={effectiveTab === id} aria-controls="product-information-panel" onClick={() => setActiveTab(id)}>{label}</button>)}
         </div>
-        <div className="shop-product-information-panel" id="product-information-panel" role="tabpanel" aria-labelledby={`product-tab-${activeTab}`}>{tabContent}</div>
+        <div className="shop-product-information-panel" id="product-information-panel" role="tabpanel" aria-labelledby={`product-tab-${effectiveTab}`}>{tabContent}</div>
       </section>
 
       <section className="shop-product-recommendations">

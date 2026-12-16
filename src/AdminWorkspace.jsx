@@ -8,6 +8,7 @@ import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "./lib/seoDefaults.js";
 import { slugifyProjectTitle } from "./lib/projectSlugs.js";
 import { getProjectFromPrice } from "./lib/projectKitOptions.js";
+import { MediaPage, MediaPickerModal, uploadFilesToMediaLibrary } from "./components/AdminMediaPicker.jsx";
 
 const navigation = [
   ["dashboard", "Overview", "overview", "/admin"],
@@ -16,6 +17,7 @@ const navigation = [
   ["projects", "Ready-made projects", "projects", "/admin/projects"],
   ["categories", "Categories", "categories", "/admin/categories"],
   ["articles", "Blogs & tutorials", "articles", "/admin/articles"],
+  ["media", "Media", "image", "/admin/media"],
   ["orders", "Orders", "orders", "/admin/orders"],
   ["customers", "Customers", "customers", "/admin/customers"],
   ["analytics", "Analytics", "analytics", "/admin/analytics"],
@@ -72,18 +74,10 @@ async function api(path, options = {}) {
   return result;
 }
 
-async function uploadImageToCloudinary(file) {
-  const signature = await api("/api/admin/upload-signature", { method: "POST" });
-  const payload = new FormData();
-  payload.append("file", file);
-  payload.append("api_key", signature.apiKey);
-  payload.append("timestamp", String(signature.timestamp));
-  payload.append("folder", signature.folder);
-  payload.append("signature", signature.signature);
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${signature.cloudName}/image/upload`, { method: "POST", body: payload });
-  const result = await response.json();
-  if (!response.ok || !result.secure_url) throw new Error(result.error?.message || "Image upload failed.");
-  return result.secure_url;
+async function uploadImageToCloudinary(file, folder = "Other") {
+  const { items } = await uploadFilesToMediaLibrary({ files: [file], folder });
+  if (!items?.[0]?.url) throw new Error("Image upload failed.");
+  return items[0].url;
 }
 
 function Toast({ toast, dismiss }) {
@@ -405,14 +399,16 @@ function DashboardPage() {
 }
 
 const emptyProduct = (type = "product") => ({
-  name: "", slug: "", description: "", images: [], price: "", mrp: "", stock: 0, lowStockThreshold: 5, sku: "",
-  category: "", brand: "", type, level: type === "project" ? "Beginner" : "",
+  name: "", slug: "", description: "", images: [], price: "", mrp: "", stock: "", lowStockThreshold: 5, sku: "",
+  category: "", brand: "", weight: "", tags: [], specifications: [],
+  metaTitle: "", metaDescription: "", focusKeyword: "", shareImage: "",
+  type, level: type === "project" ? "Beginner" : "",
   included: [], kitOptions: type === "project" ? [{
     name: "Standard", description: "", price: "", mrp: "", stock: 0, sku: "",
     includes: [], enabled: true, isDefault: true, recommended: false,
   }] : [], featured: false, status: "draft", rating: 0, reviews: 0, badge: "",
 });
-const emptyCategory = () => ({ name: "", slug: "", parent: null, image: "", description: "", order: 0, active: true });
+const emptyCategory = () => ({ name: "", slug: "", parent: null, image: "", description: "", order: 0, active: true, status: "published" });
 const emptyArticle = () => ({
   title: "", slug: "", type: "blog", excerpt: "", content: "", coverImage: "",
   metaTitle: "", metaDescription: "", focusKeyword: "", shareImage: "", coverImageAlt: "",
@@ -433,7 +429,12 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
     ...item,
     category: item.category?._id || item.category || "",
     images: item.images || [],
+    price: item.price ?? "",
     mrp: item.mrp ?? "",
+    stock: item.stock ?? "",
+    weight: item.weight || "",
+    tags: Array.isArray(item.tags) ? item.tags : [],
+    specifications: item.specifications || [],
     included: item.included || [],
     kitOptions: type === "project" && item.kitOptions?.length ? item.kitOptions : type === "project" ? [{
       name: "Standard",
@@ -450,13 +451,30 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
   } : emptyProduct(type);
   const [form, setForm] = useState(initialForm);
   const [includedInput, setIncludedInput] = useState((item?.included || []).join(", "));
+  const [tagsInput, setTagsInput] = useState((Array.isArray(item?.tags) ? item.tags : []).join(", "));
+  const [specsInput, setSpecsInput] = useState(() => {
+    const raw = item?.specifications;
+    if (Array.isArray(raw)) {
+      return raw.map((row) => (row?.label ? `${row.label}: ${row.value ?? ""}` : String(row || ""))).filter(Boolean).join("\n");
+    }
+    if (raw && typeof raw === "object") {
+      return Object.entries(raw).map(([key, value]) => `${key}: ${value}`).join("\n");
+    }
+    return typeof raw === "string" ? raw : "";
+  });
   const [projectSlugEdited, setProjectSlugEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [invalidField, setInvalidField] = useState("");
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [dragImageIndex, setDragImageIndex] = useState(null);
+  const modalRef = useRef(null);
   const allCategories = flattenCategories(categories);
 
   function update(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+    if (invalidField === field) setInvalidField("");
   }
 
   function updateKitOption(index, field, value) {
@@ -506,36 +524,80 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
     if (type === "project") setProjectSlugEdited(true);
   }
 
-  async function uploadImage(file) {
+  async function uploadImages(fileList) {
+    if (!fileList?.length) return;
     setBusy(true);
+    setUploadProgress(5);
     setError("");
     try {
-      const imageUrl = await uploadImageToCloudinary(file);
-      update("images", [...form.images, imageUrl]);
-      notify("Image uploaded.", "success");
+      const { items, warnings } = await uploadFilesToMediaLibrary({
+        files: fileList,
+        folder: type === "project" ? "Projects" : "Products",
+        onProgress: setUploadProgress,
+      });
+      if (warnings.length) setError(warnings.join(" "));
+      if (items.length) {
+        update("images", [...form.images, ...items.map((entry) => entry.url)].slice(0, 12));
+        notify(`${items.length} image${items.length > 1 ? "s" : ""} uploaded.`, "success");
+      }
     } catch (err) {
       setError(err.message);
     } finally {
       setBusy(false);
+      setUploadProgress(0);
     }
   }
 
-  async function submit(event) {
-    event.preventDefault();
+  function moveProductImage(fromIndex, toIndex) {
+    if (fromIndex === toIndex || toIndex < 0 || toIndex >= form.images.length) return;
+    const next = [...form.images];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    update("images", next);
+  }
+
+  function focusField(field) {
+    setInvalidField(field);
+    window.requestAnimationFrame(() => {
+      const target = modalRef.current?.querySelector(`[data-field="${field}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.focus?.();
+      }
+    });
+  }
+
+  async function saveWithStatus(targetStatus) {
+    const nextStatus = targetStatus || form.status || "draft";
     const enabledOptions = form.kitOptions.filter((option) => option.enabled);
     const cheapestOption = enabledOptions.reduce((lowest, option) => !lowest || Number(option.price) < Number(lowest.price) ? option : lowest, null);
     const defaultOption = enabledOptions.find((option) => option.isDefault) || enabledOptions[0];
+    const parsedSpecs = specsInput
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const idx = line.indexOf(":");
+        if (idx === -1) return { label: "Detail", value: line };
+        return { label: line.slice(0, idx).trim(), value: line.slice(idx + 1).trim() };
+      })
+      .filter((row) => row.label && row.value);
     const payload = {
       ...form,
+      status: nextStatus,
       type,
+      slug: (form.slug || "").trim() || (type === "project" ? slugifyProjectTitle(form.name) : slugify(form.name)),
+      tags: tagsInput.split(",").map((value) => value.trim()).filter(Boolean),
+      specifications: parsedSpecs,
       included: includedInput.split(",").map((value) => value.trim()).filter(Boolean),
       ...(type === "project" ? {
-        price: cheapestOption?.price ?? form.price,
+        price: cheapestOption?.price !== undefined && cheapestOption?.price !== "" ? cheapestOption.price : form.price,
         mrp: cheapestOption?.mrp ?? null,
         stock: defaultOption?.stock === "Unlimited" ? 0 : defaultOption?.stock ?? 0,
         sku: defaultOption?.sku || "",
         kitOptions: form.kitOptions.map((option) => ({
           ...option,
+          price: option.price === "" || option.price === undefined ? 0 : option.price,
           stock: typeof option.stock === "string" && option.stock.trim().toLowerCase() === "unlimited" ? null : option.stock,
           includes: typeof option.includes === "string" ? option.includes.split("\n").map((value) => value.trim()).filter(Boolean) : option.includes,
         })),
@@ -543,7 +605,10 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
     };
     const parsed = productSchema.safeParse(payload);
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message || "Please correct the form.");
+      const issue = parsed.error.issues[0];
+      const field = String(issue?.path?.[0] || "");
+      setError(issue?.message || "Please correct the form.");
+      if (field) focusField(field);
       return;
     }
     setBusy(true);
@@ -573,27 +638,29 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
 
   return (
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <form className="admin-modal admin-modal--wide" onSubmit={submit}>
+      <form className="admin-modal admin-modal--wide" ref={modalRef} onSubmit={(event) => { event.preventDefault(); saveWithStatus(form.status); }} noValidate>
         <div className="admin-modal__heading"><div><span className="admin-eyebrow">{type === "project" ? "PROJECT CATALOG" : "PRODUCT CATALOG"}</span><h2>{item ? "Edit item" : "Add item"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close">×</button></div>
         {error && <p className="admin-form-error" role="alert">{error}</p>}
         <div className="admin-form-grid">
-          <label className="admin-field">Name<input value={form.name} onChange={(event) => updateName(event.target.value)} required /></label>
-          <label className="admin-field">Slug<input value={form.slug} onChange={(event) => updateSlug(event.target.value)} required />{type === "project" && <small>Auto-generated from the title until edited. Changing it redirects the old project URL.</small>}</label>
-          <label className="admin-field">Category<select value={form.category} onChange={(event) => update("category", event.target.value)} required><option value="">Select category</option>{allCategories.map((category) => <option key={category._id} value={category._id}>{`${"— ".repeat(category.depth)}${category.name}`}</option>)}</select></label>
-          <label className="admin-field">Brand<input value={form.brand} onChange={(event) => update("brand", event.target.value)} /></label>
+          <label className={`admin-field${invalidField === "name" ? " is-field-error" : ""}`}><span>Name <span className="admin-req">*</span></span><input data-field="name" value={form.name} onChange={(event) => updateName(event.target.value)} /></label>
+          <label className={`admin-field${invalidField === "slug" ? " is-field-error" : ""}`}><span>Slug <span className="admin-opt">(optional)</span></span><input data-field="slug" value={form.slug} onChange={(event) => updateSlug(event.target.value)} placeholder="Auto-generated from name" />{type === "project" && <small>Auto-generated from the title until edited. Changing it redirects the old project URL.</small>}</label>
+          <label className={`admin-field${invalidField === "category" ? " is-field-error" : ""}`}><span>Category <span className="admin-req">*</span></span><select data-field="category" value={form.category} onChange={(event) => update("category", event.target.value)}><option value="">Select category</option>{allCategories.map((category) => <option key={category._id} value={category._id}>{`${"— ".repeat(category.depth)}${category.name}`}</option>)}</select></label>
+          <label className="admin-field"><span>Brand <span className="admin-opt">(optional)</span></span><input value={form.brand} onChange={(event) => update("brand", event.target.value)} /></label>
           {type === "product" && <>
-            <label className="admin-field">Price (₹)<input type="number" min="0" step="0.01" value={form.price} onChange={(event) => update("price", event.target.value)} required /></label>
-            <label className="admin-field">MRP (₹)<input type="number" min="0" step="0.01" value={form.mrp} onChange={(event) => update("mrp", event.target.value)} /></label>
-            <label className="admin-field">Stock<input type="number" min="0" step="1" value={form.stock} onChange={(event) => update("stock", event.target.value)} required /></label>
+            <label className={`admin-field${invalidField === "price" ? " is-field-error" : ""}`}><span>Price (₹) <span className="admin-req">*</span></span><input data-field="price" type="number" min="0" step="0.01" value={form.price} onChange={(event) => update("price", event.target.value)} /></label>
+            <label className="admin-field"><span>MRP (₹) <span className="admin-opt">(optional)</span></span><input data-field="mrp" type="number" min="0" step="0.01" value={form.mrp} onChange={(event) => update("mrp", event.target.value)} /></label>
+            <label className={`admin-field${invalidField === "stock" ? " is-field-error" : ""}`}><span>Stock <span className="admin-req">*</span></span><input data-field="stock" type="number" min="0" step="1" value={form.stock} onChange={(event) => update("stock", event.target.value)} /></label>
           </>}
-          {type === "product" && <label className="admin-field">SKU (optional)<input value={form.sku || ""} maxLength="100" onChange={(event) => update("sku", event.target.value)} /></label>}
-          {type === "product" && <label className="admin-field">Low stock threshold<input type="number" min="0" max="10000" step="1" value={form.lowStockThreshold} onChange={(event) => update("lowStockThreshold", event.target.value)} required /><small>Alert when stock falls to this quantity or lower.</small></label>}
+          {type === "product" && <label className="admin-field"><span>SKU <span className="admin-opt">(optional)</span></span><input value={form.sku || ""} maxLength="100" onChange={(event) => update("sku", event.target.value)} /></label>}
+          {type === "product" && <label className="admin-field"><span>Weight <span className="admin-opt">(optional)</span></span><input value={form.weight || ""} maxLength="80" placeholder="e.g. 120 g" onChange={(event) => update("weight", event.target.value)} /></label>}
+          {type === "product" && <label className="admin-field"><span>Low stock threshold <span className="admin-opt">(optional)</span></span><input type="number" min="0" max="10000" step="1" value={form.lowStockThreshold} onChange={(event) => update("lowStockThreshold", event.target.value)} /><small>Alert when stock falls to this quantity or lower.</small></label>}
+          <label className="admin-field"><span>Tags <span className="admin-opt">(optional)</span></span><input value={tagsInput} onChange={(event) => setTagsInput(event.target.value)} placeholder="esp32, wifi, iot" /></label>
           <label className="admin-field">Status<select value={form.status} onChange={(event) => update("status", event.target.value)}><option value="draft">Draft</option><option value="published">Published</option></select></label>
           {type === "project" && <>
-            <label className="admin-field">Level<select value={form.level} onChange={(event) => update("level", event.target.value)}><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
-            <label className="admin-field admin-field--full">Included items<input value={includedInput} onChange={(event) => setIncludedInput(event.target.value)} placeholder="Hardware kit, code, PDF guide" /><small>Separate items with commas.</small></label>
-            <div className="admin-field admin-field--full">
-              <div className="admin-kit-options-heading"><strong>Kit options</strong><span>1–6 options · enable at least one</span></div>
+            <label className="admin-field"><span>Level <span className="admin-opt">(optional)</span></span><select value={form.level} onChange={(event) => update("level", event.target.value)}><option value="">None</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
+            <label className="admin-field admin-field--full"><span>Included items <span className="admin-opt">(optional)</span></span><input value={includedInput} onChange={(event) => setIncludedInput(event.target.value)} placeholder="Hardware kit, code, PDF guide" /><small>Separate items with commas.</small></label>
+            <div className={`admin-field admin-field--full${invalidField === "kitOptions" ? " is-field-error" : ""}`} data-field="kitOptions">
+              <div className="admin-kit-options-heading"><strong>Kit options <span className="admin-opt">(optional on draft)</span></strong><span>1–6 options · enable at least one to publish</span></div>
               <div className="admin-kit-options">
                 {form.kitOptions.map((option, index) => <section className="admin-kit-option" key={option._id || `kit-${index}`}>
                   <div className="admin-kit-option__heading">
@@ -605,9 +672,9 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
                     </div>
                   </div>
                   <div className="admin-form-grid">
-                    <label className="admin-field">Name<input value={option.name} maxLength="100" onChange={(event) => updateKitOption(index, "name", event.target.value)} required /></label>
+                    <label className="admin-field">Name<input value={option.name} maxLength="100" onChange={(event) => updateKitOption(index, "name", event.target.value)} /></label>
                     <label className="admin-field">Short description<textarea rows="2" maxLength="300" value={option.description || ""} onChange={(event) => updateKitOption(index, "description", event.target.value)} /></label>
-                    <label className="admin-field">Price (₹)<input type="number" min="0" step="0.01" value={option.price} onChange={(event) => updateKitOption(index, "price", event.target.value)} required /></label>
+                    <label className="admin-field">Price (₹)<input type="number" min="0" step="0.01" value={option.price} onChange={(event) => updateKitOption(index, "price", event.target.value)} /></label>
                     <label className="admin-field">MRP (₹, optional)<input type="number" min="0" step="0.01" value={option.mrp ?? ""} onChange={(event) => updateKitOption(index, "mrp", event.target.value)} /></label>
                     <label className="admin-field">Stock<input value={option.stock ?? "Unlimited"} onChange={(event) => updateKitOption(index, "stock", event.target.value)} inputMode="numeric" placeholder="Unlimited" /><small>Enter a quantity or Unlimited.</small></label>
                     <label className="admin-field">SKU (optional)<input maxLength="100" value={option.sku || ""} onChange={(event) => updateKitOption(index, "sku", event.target.value)} /></label>
@@ -623,12 +690,68 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
               <button type="button" className="admin-button admin-button--secondary admin-kit-add" onClick={addKitOption} disabled={form.kitOptions.length >= 6}>+ Add kit option</button>
             </div>
           </>}
-          <label className="admin-field admin-field--full">Description<textarea rows="3" value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
-          <div className="admin-field admin-field--full"><span className="admin-label">Images</span><div className="admin-upload-row"><label className="admin-upload-button">Upload image<input type="file" accept="image/*" disabled={busy} onChange={(event) => event.target.files?.[0] && uploadImage(event.target.files[0])} /></label><small>Uploads are signed and stored in Cloudinary.</small></div><div className="admin-image-list">{form.images.map((image, index) => <div key={`${image}-${index}`}><img src={image.startsWith("http") ? image : `https://images.unsplash.com/${image}?auto=format&fit=crop&w=120&q=80`} alt="" /><span>{image}</span><button type="button" onClick={() => update("images", form.images.filter((_, imageIndex) => imageIndex !== index))} aria-label="Remove image">×</button></div>)}</div></div>
+          <label className="admin-field admin-field--full"><span>Description <span className="admin-opt">(optional)</span></span><textarea rows="3" value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
+          <label className="admin-field admin-field--full"><span>Specifications <span className="admin-opt">(optional)</span></span><textarea rows="3" value={specsInput} onChange={(event) => setSpecsInput(event.target.value)} placeholder={"Operating Voltage: 3.3V\nFlash Memory: 4MB"} /><small>One specification per line in Label: Value format.</small></label>
+          <div className="admin-field admin-field--full">
+            <span className="admin-label">Images <span className="admin-opt">(optional · first image is main)</span></span>
+            <div className="admin-upload-row">
+              <label className="admin-upload-button">Upload new<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={busy} onChange={(event) => { uploadImages(event.target.files); event.currentTarget.value = ""; }} /></label>
+              <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => setMediaPickerOpen(true)}>Choose from Media</button>
+              <small>Drag images to reorder. Max 5 MB each.</small>
+            </div>
+            {uploadProgress > 0 && (
+              <div className="admin-media-progress" aria-label="Upload progress">
+                <div className="admin-media-progress__bar" style={{ width: `${uploadProgress}%` }} />
+              </div>
+            )}
+            <div className="admin-image-list">
+              {form.images.map((image, index) => (
+                <div
+                  key={`${image}-${index}`}
+                  className={`admin-image-item${dragImageIndex === index ? " is-dragging" : ""}`}
+                  draggable
+                  onDragStart={() => setDragImageIndex(index)}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => {
+                    if (dragImageIndex !== null) moveProductImage(dragImageIndex, index);
+                    setDragImageIndex(null);
+                  }}
+                  onDragEnd={() => setDragImageIndex(null)}
+                >
+                  <img src={image.startsWith("http") ? image : `https://images.unsplash.com/${image}?auto=format&fit=crop&w=120&q=80`} alt="" />
+                  <span>{index === 0 && <em className="admin-main-badge">Main</em>} {image}</span>
+                  <div className="admin-image-item__actions">
+                    <button type="button" disabled={index === 0} onClick={() => moveProductImage(index, index - 1)} aria-label="Move image up">↑</button>
+                    <button type="button" disabled={index === form.images.length - 1} onClick={() => moveProductImage(index, index + 1)} aria-label="Move image down">↓</button>
+                    <button type="button" onClick={() => update("images", form.images.filter((_, imageIndex) => imageIndex !== index))} aria-label="Remove image">×</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <details className="admin-field admin-field--full admin-seo-details">
+            <summary>SEO fields <span className="admin-opt">(optional)</span></summary>
+            <div className="admin-form-grid" style={{ marginTop: 10 }}>
+              <label className="admin-field"><span>Meta title <span className="admin-opt">(optional)</span></span><input maxLength="60" value={form.metaTitle || ""} onChange={(event) => update("metaTitle", event.target.value)} /></label>
+              <label className="admin-field"><span>Focus keyword <span className="admin-opt">(optional)</span></span><input maxLength="100" value={form.focusKeyword || ""} onChange={(event) => update("focusKeyword", event.target.value)} /></label>
+              <label className="admin-field admin-field--full"><span>Meta description <span className="admin-opt">(optional)</span></span><textarea rows="2" maxLength="160" value={form.metaDescription || ""} onChange={(event) => update("metaDescription", event.target.value)} /></label>
+            </div>
+          </details>
           <label className="admin-check"><input type="checkbox" checked={Boolean(form.featured)} onChange={(event) => update("featured", event.target.checked)} /> Feature on storefront</label>
         </div>
-        <div className="admin-modal__actions"><button type="button" className="admin-button admin-button--secondary" onClick={onClose}>Cancel</button><button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? "Saving…" : "Save item"}</button></div>
+        <div className="admin-modal__actions">
+          <button type="button" className="admin-button admin-button--secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => saveWithStatus("draft")}>{busy ? "Saving…" : "Save draft"}</button>
+          <button type="button" className="admin-button admin-button--primary" disabled={busy} onClick={() => saveWithStatus("published")}>{busy ? "Publishing…" : "Publish"}</button>
+        </div>
       </form>
+      <MediaPickerModal
+        open={mediaPickerOpen}
+        multiple
+        defaultFolder={type === "project" ? "Projects" : "Products"}
+        onClose={() => setMediaPickerOpen(false)}
+        onSelect={(urls) => update("images", [...form.images, ...urls.filter((u) => !form.images.includes(u))].slice(0, 12))}
+      />
     </div>
   );
 }
@@ -639,10 +762,31 @@ function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
   } : emptyCategory());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   function update(field, value) { setForm((current) => ({ ...current, [field]: value })); }
-  async function submit(event) {
-    event.preventDefault();
-    const parsed = categorySchema.safeParse(form);
+  async function uploadCategoryImage(file) {
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      const url = await uploadImageToCloudinary(file, "Categories");
+      update("image", url);
+      notify("Category image uploaded.", "success");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveCategory(targetStatus) {
+    const nextStatus = targetStatus || form.status || "published";
+    const payload = {
+      ...form,
+      status: nextStatus,
+      active: nextStatus === "draft" ? false : Boolean(form.active),
+      slug: (form.slug || "").trim() || slugify(form.name),
+    };
+    const parsed = categorySchema.safeParse(payload);
     if (!parsed.success) { setError(parsed.error.issues[0]?.message || "Please correct the form."); return; }
     setBusy(true); setError("");
     try {
@@ -656,20 +800,39 @@ function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
   }
   return (
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <form className="admin-modal" onSubmit={submit}>
+      <form className="admin-modal" onSubmit={(event) => { event.preventDefault(); saveCategory(form.status || "published"); }} noValidate>
         <div className="admin-modal__heading"><div><span className="admin-eyebrow">CATALOG STRUCTURE</span><h2>{item ? "Edit category" : "Add category"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close">×</button></div>
         {error && <p className="admin-form-error" role="alert">{error}</p>}
         <div className="admin-form-stack">
-          <label className="admin-field">Name<input value={form.name} onChange={(event) => { update("name", event.target.value); if (!item) update("slug", slugify(event.target.value)); }} required /></label>
-          <label className="admin-field">Slug<input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></label>
-          <label className="admin-field">Parent category<select value={form.parent || ""} onChange={(event) => update("parent", event.target.value || null)}><option value="">Top-level category</option>{categories.filter((category) => category._id !== item?._id).map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}</select></label>
-          <label className="admin-field">Image URL or asset id<input value={form.image} onChange={(event) => update("image", event.target.value)} placeholder="photo-id or https://…" /></label>
-          <label className="admin-field">Description<textarea rows="3" value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
-          <label className="admin-field">Order<input type="number" min="0" step="1" value={form.order} onChange={(event) => update("order", event.target.value)} /></label>
+          <label className="admin-field"><span>Name <span className="admin-req">*</span></span><input value={form.name} onChange={(event) => { update("name", event.target.value); if (!item) update("slug", slugify(event.target.value)); }} /></label>
+          <label className="admin-field"><span>Slug <span className="admin-opt">(optional)</span></span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} placeholder="Auto-generated from name" /></label>
+          <label className="admin-field"><span>Parent category <span className="admin-opt">(optional)</span></span><select value={form.parent || ""} onChange={(event) => update("parent", event.target.value || null)}><option value="">Top-level category</option>{categories.filter((category) => category._id !== item?._id).map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}</select></label>
+          <div className="admin-field">
+            <span>Image <span className="admin-opt">(optional)</span></span>
+            <input value={form.image} onChange={(event) => update("image", event.target.value)} placeholder="photo-id or https://…" />
+            <div className="admin-upload-row" style={{ marginTop: 6 }}>
+              <label className="admin-upload-button">Upload new<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={busy} onChange={(event) => { event.target.files?.[0] && uploadCategoryImage(event.target.files[0]); event.currentTarget.value = ""; }} /></label>
+              <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => setMediaPickerOpen(true)}>Choose from Media</button>
+            </div>
+            {form.image && <div className="admin-image-list" style={{ marginTop: 6 }}><div><img src={form.image.startsWith("http") ? form.image : `https://images.unsplash.com/${form.image}?auto=format&fit=crop&w=120&q=80`} alt="" /><span>{form.image}</span><button type="button" onClick={() => update("image", "")} aria-label="Remove image">×</button></div></div>}
+          </div>
+          <label className="admin-field"><span>Description <span className="admin-opt">(optional)</span></span><textarea rows="3" value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
+          <label className="admin-field"><span>Order <span className="admin-opt">(optional)</span></span><input type="number" min="0" step="1" value={form.order} onChange={(event) => update("order", event.target.value)} /></label>
           <label className="admin-check"><input type="checkbox" checked={Boolean(form.active)} onChange={(event) => update("active", event.target.checked)} /> Active on storefront</label>
         </div>
-        <div className="admin-modal__actions"><button type="button" className="admin-button admin-button--secondary" onClick={onClose}>Cancel</button><button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? "Saving…" : "Save category"}</button></div>
+        <div className="admin-modal__actions">
+          <button type="button" className="admin-button admin-button--secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => saveCategory("draft")}>{busy ? "Saving…" : "Save draft"}</button>
+          <button type="button" className="admin-button admin-button--primary" disabled={busy} onClick={() => saveCategory("published")}>{busy ? "Publishing…" : "Publish"}</button>
+        </div>
       </form>
+      <MediaPickerModal
+        open={mediaPickerOpen}
+        multiple={false}
+        defaultFolder="Categories"
+        onClose={() => setMediaPickerOpen(false)}
+        onSelect={(urls) => urls[0] && update("image", urls[0])}
+      />
     </div>
   );
 }
@@ -714,6 +877,7 @@ function RichTextEditor({ initialContent, onChange, onUploadingChange }) {
   const [tableHeader, setTableHeader] = useState(true);
   const [tableSelected, setTableSelected] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [editorError, setEditorError] = useState("");
   const [characterCount, setCharacterCount] = useState(0);
 
@@ -914,7 +1078,7 @@ function RichTextEditor({ initialContent, onChange, onUploadingChange }) {
     onUploadingChange(true);
     setEditorError("");
     try {
-      const source = await uploadImageToCloudinary(file);
+      const source = await uploadImageToCloudinary(file, "Blogs");
       insertImage(source, file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "));
       setActiveWidget("");
     } catch (error) {
@@ -1064,10 +1228,22 @@ function RichTextEditor({ initialContent, onChange, onUploadingChange }) {
         <div className="article-insert-widget article-insert-widget--inline">
           <label className="admin-field">Image URL<input type="url" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyImageUrl(event); }} placeholder="https://…" required /></label>
           <label className="admin-field">Alternative text<input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyImageUrl(event); }} placeholder="Describe the image" /></label>
-          <button type="button" className="admin-button admin-button--secondary" disabled={uploadingImage} onMouseDown={rememberSelection} onClick={() => fileInputRef.current?.click()}>{uploadingImage ? "Uploading…" : "Browse and upload"}</button>
+          <button type="button" className="admin-button admin-button--secondary" disabled={uploadingImage} onMouseDown={rememberSelection} onClick={() => fileInputRef.current?.click()}>{uploadingImage ? "Uploading…" : "Upload new"}</button>
+          <button type="button" className="admin-button admin-button--secondary" disabled={uploadingImage} onMouseDown={rememberSelection} onClick={() => setMediaPickerOpen(true)}>Choose from Media</button>
           <button type="button" className="admin-button admin-button--primary" onClick={applyImageUrl}>Insert image</button>
         </div>
       )}
+      <MediaPickerModal
+        open={mediaPickerOpen}
+        multiple={false}
+        defaultFolder="Blogs"
+        onClose={() => setMediaPickerOpen(false)}
+        onSelect={(urls, pickedItems) => {
+          if (!urls[0]) return;
+          insertImage(urls[0], pickedItems?.[0]?.alt || pickedItems?.[0]?.name || imageAlt || "");
+          setActiveWidget("");
+        }}
+      />
       {activeWidget === "table" && (
         <div className="article-insert-widget article-insert-widget--inline">
           <label className="admin-field">Rows<input type="number" min="1" max="20" value={tableRows} onChange={(event) => setTableRows(Math.min(20, Math.max(1, Number(event.target.value))))} onKeyDown={(event) => { if (event.key === "Enter") insertTable(event); }} /></label>
@@ -1120,6 +1296,7 @@ export function AdminArticleEditor({ id = null }) {
   const [inlineImageUploading, setInlineImageUploading] = useState(false);
   const [coverError, setCoverError] = useState("");
   const [showCoverUrl, setShowCoverUrl] = useState(false);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -1171,7 +1348,7 @@ export function AdminArticleEditor({ id = null }) {
     setCoverUploading(true);
     setCoverError("");
     try {
-      update("coverImage", await uploadImageToCloudinary(file));
+      update("coverImage", await uploadImageToCloudinary(file, "Blogs"));
       setShowCoverUrl(false);
     } catch (uploadError) {
       setCoverError(uploadError.message);
@@ -1181,7 +1358,11 @@ export function AdminArticleEditor({ id = null }) {
   }
 
   async function save(status) {
-    const nextForm = { ...form, status };
+    const nextForm = {
+      ...form,
+      status,
+      slug: (form.slug || "").trim() || slugify(form.title),
+    };
     const parsed = articleSchema.safeParse(nextForm);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message || "Please correct the highlighted article details.");
@@ -1255,21 +1436,21 @@ export function AdminArticleEditor({ id = null }) {
             <details className="article-editor-details">
               <summary>Excerpt and publishing details</summary>
               <div className="article-editor-details__fields">
-                <label className="admin-field">Excerpt
+                <label className="admin-field"><span>Excerpt <span className="admin-opt">(optional)</span></span>
                   <textarea rows="3" maxLength="600" value={form.excerpt} onChange={(event) => update("excerpt", event.target.value)} placeholder="A short summary shown on article cards." />
                   <small>{form.excerpt.length}/600 characters</small>
                 </label>
-                <label className="admin-field">Author
+                <label className="admin-field"><span>Author <span className="admin-opt">(optional)</span></span>
                   <input value={form.author} onChange={(event) => update("author", event.target.value)} placeholder="Mitra Shop" />
                 </label>
               </div>
             </details>
           </section>
           <details className="admin-panel article-seo-card">
-            <summary>SEO</summary>
+            <summary>SEO <span className="admin-opt">(optional)</span></summary>
             <div className="article-seo-card__body">
-              <label className="admin-field">URL slug
-                <div className="article-slug-field"><span>/blog/</span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} required /></div>
+              <label className="admin-field"><span>URL slug <span className="admin-opt">(optional)</span></span>
+                <div className="article-slug-field"><span>/blog/</span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} placeholder="Auto-generated from title" /></div>
               </label>
               <label className="admin-field">Meta title
                 <input maxLength="60" value={form.metaTitle} onChange={(event) => update("metaTitle", event.target.value)} placeholder={form.title || "Article title for search results"} />
@@ -1318,15 +1499,33 @@ export function AdminArticleEditor({ id = null }) {
               <div className="article-cover-preview-wrap">
                 <img className="article-cover-preview" src={form.coverImage} alt="Cover preview" />
                 <div className="article-cover-actions">
-                  <button type="button" onClick={() => coverInputRef.current?.click()} disabled={coverUploading}>{coverUploading ? "Uploading…" : "Change image"}</button>
+                  <button type="button" onClick={() => coverInputRef.current?.click()} disabled={coverUploading}>{coverUploading ? "Uploading…" : "Upload new"}</button>
+                  <button type="button" onClick={() => setCoverPickerOpen(true)} disabled={coverUploading}>Choose from Media</button>
                   <button type="button" onClick={() => update("coverImage", "")}>Remove</button>
                 </div>
               </div>
             ) : (
-              <button type="button" className="article-cover-dropzone" onClick={() => coverInputRef.current?.click()} disabled={coverUploading}>
-                {coverUploading ? "Uploading…" : "＋ Add image"}
-              </button>
+              <div className="admin-upload-row" style={{ marginBottom: 8 }}>
+                <button type="button" className="admin-button admin-button--secondary" onClick={() => coverInputRef.current?.click()} disabled={coverUploading}>
+                  {coverUploading ? "Uploading…" : "Upload new"}
+                </button>
+                <button type="button" className="admin-button admin-button--secondary" onClick={() => setCoverPickerOpen(true)} disabled={coverUploading}>
+                  Choose from Media
+                </button>
+              </div>
             )}
+            <MediaPickerModal
+              open={coverPickerOpen}
+              multiple={false}
+              defaultFolder="Blogs"
+              onClose={() => setCoverPickerOpen(false)}
+              onSelect={(urls, pickedItems) => {
+                if (!urls[0]) return;
+                update("coverImage", urls[0]);
+                if (!form.coverImageAlt && pickedItems?.[0]?.alt) update("coverImageAlt", pickedItems[0].alt);
+                setShowCoverUrl(false);
+              }}
+            />
             <button type="button" className="article-cover-url-toggle" onClick={() => setShowCoverUrl((shown) => !shown)}>{showCoverUrl ? "Hide image URL" : "Use image URL instead"}</button>
             {showCoverUrl && <label className="admin-field article-cover-url-field">Image URL
               <input type="url" value={form.coverImage} onChange={(event) => update("coverImage", event.target.value)} placeholder="https://…" />
@@ -3124,6 +3323,7 @@ export function AdminSection({ section, tab }) {
   else if (section === "inventory") content = <InventoryPage notify={notify} />;
   else if (section === "categories") content = <CategoriesPage notify={notify} />;
   else if (section === "articles") content = <ArticlesPage notify={notify} />;
+  else if (section === "media") content = <MediaPage notify={notify} />;
   else if (section === "orders") content = <OrdersPage notify={notify} />;
   else if (section === "customers") content = <CustomersPage />;
   else if (section === "notifications") content = <NotificationsPage notify={notify} />;

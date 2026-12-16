@@ -23,7 +23,7 @@ export async function PATCH(request, context) {
     if (!mongoose.isValidObjectId(id)) return Response.json({ error: "Invalid product id." }, { status: 400 });
     const existing = await Product.findById(id).select("slug type").lean();
     if (!existing) return Response.json({ error: "Product not found." }, { status: 404 });
-    if (!(await Category.exists({ _id: parsed.data.category }))) {
+    if (parsed.data.category && (!mongoose.isValidObjectId(parsed.data.category) || !(await Category.exists({ _id: parsed.data.category })))) {
       return Response.json({ error: "Select an existing category." }, { status: 400 });
     }
     const data = syncLegacyProjectFields({ ...parsed.data });

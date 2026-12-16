@@ -29,9 +29,9 @@ export async function PATCH(request, context) {
   if (bodyError) return Response.json({ error: bodyError }, { status: 400 });
   const parsed = articleSchema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
-  parsed.data.content = sanitizeArticleContent(parsed.data.content);
-  if (!parsed.data.content.replace(/<[^>]*>/g, "").trim()) {
-    return Response.json({ error: "Article content cannot be empty." }, { status: 400 });
+  parsed.data.content = sanitizeArticleContent(parsed.data.content || "");
+  if (parsed.data.status === "published" && !parsed.data.content.replace(/<[^>]*>/g, "").trim()) {
+    return Response.json({ error: "Content is required to publish." }, { status: 400 });
   }
   try {
     await connectToDatabase();
