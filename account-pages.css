@@ -1727,6 +1727,42 @@
   }
 }
 
+@media (max-width: 767px) {
+  .auth-main input,
+  .auth-main select,
+  .auth-main textarea,
+  .acct-main input,
+  .acct-main select,
+  .acct-main textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .auth-main button,
+  .acct-main button,
+  .acct-mobile-menu-btn {
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .auth-main p,
+  .acct-main p,
+  .acct-mobile-user small {
+    font-size: 14px;
+  }
+
+  .acct-invoice {
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 375px) {
+  .auth-promo-card,
+  .auth-card {
+    padding: 20px 16px;
+  }
+}
+
 @media print {
   .l2-header,
   .l2-footer,

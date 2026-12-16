@@ -18,6 +18,7 @@
   font-size: 15.5px;
   line-height: 1.5;
   overflow-x: hidden;
+  overflow-x: clip;
 }
 .l2-page * { box-sizing: border-box; }
 .l2-page a { color: inherit; text-decoration: none; }
@@ -421,6 +422,7 @@
   position: fixed;
   inset: 0;
   background: rgba(23,17,43,.55);
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   z-index: 1000;
   display: flex;
@@ -1697,5 +1699,118 @@
     flex-direction: column;
     justify-content: center;
     gap: 10px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1024px) {
+  .l2-header__main {
+    min-height: 0;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding-top: 12px;
+    padding-bottom: 10px;
+  }
+  .l2-header__actions {
+    width: 100%;
+    flex: 1 0 100%;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .l2-search {
+    min-width: 220px;
+  }
+  .l2-category-grid,
+  .l2-product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .l2-utility { font-size: 12px; }
+  .l2-utility__inner { min-height: 44px; padding: 6px 0; }
+  .l2-utility__inner > strong { font-size: 12px; text-align: center; }
+  .l2-utility__trust { flex-wrap: wrap; justify-content: center; gap: 4px 10px; }
+  .l2-utility__trust > * { font-size: 11.5px; padding: 0 4px; }
+  .l2-utility__trust > * + * { border-left: 0; }
+
+  .l2-search { height: 44px; min-height: 44px; }
+  .l2-search input { font-size: 16px; }
+  .l2-search button { min-width: 44px; }
+  .l2-header .l2-location { min-height: 44px; }
+  .l2-header .l2-location select { font-size: 16px; }
+  .l2-header .l2-header-action,
+  .l2-header .l2-login,
+  .l2-header .l2-more__toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .l2-header .l2-all-categories-btn { min-height: 44px; font-size: 14px; }
+  .l2-header .l2-category-item__name { font-size: 12px; line-height: 1.25; }
+
+  .l2-hero-promo__copy strong { font-size: 13px; }
+  .l2-hero-promo__copy small { font-size: 11.5px; }
+  .l2-hero__slide-copy > p { font-size: 12px; }
+  .l2-hero__slide-copy > span { font-size: 14px; line-height: 1.45; }
+  .l2-hero__slide-copy .l2-button,
+  .l2-button { min-height: 44px; font-size: 14px; }
+  .l2-hero__arrow { width: 40px; height: 40px; }
+
+  .l2-section-heading > a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 13.5px;
+  }
+  .l2-category-card h3 { font-size: 14px; }
+  .l2-category-card p { font-size: 12.5px; line-height: 1.4; }
+  .l2-product__body { padding: 11px; }
+  .l2-product__body h3 { height: auto; min-height: 40px; font-size: 13.5px; line-height: 1.35; }
+  .l2-product__buy strong { font-size: 15px; }
+  .l2-product__buy button {
+    min-height: 44px;
+    height: auto;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .l2-featured-brands__view-all { min-height: 44px; font-size: 13px; }
+  .l2-featured-brands__actions > button { width: 44px; height: 44px; }
+  .l2-review-card blockquote { font-size: 14px; line-height: 1.55; }
+  .l2-service-offer h3 { font-size: 15px; }
+  .l2-service-offer p { font-size: 13.5px; line-height: 1.45; }
+
+  .l2-footer__brand p,
+  .l2-footer__brand > a,
+  .l2-footer__accordion-panel > a,
+  .l2-footer__newsletter p {
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .l2-footer__accordion-panel > a {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .l2-footer__accordion-btn { font-size: 15px; }
+  .l2-footer__newsletter form { height: 46px; }
+  .l2-footer__newsletter input { font-size: 16px; }
+  .l2-footer__newsletter button { width: 46px; font-size: 18px; }
+  .l2-footer__bottom { font-size: 13px; }
+  .l2-footer__bottom a { min-height: 36px; display: inline-flex; align-items: center; }
+}
+
+@media (max-width: 375px) {
+  .l2-utility__trust > * { font-size: 11px; }
+  .l2-hero__promos { grid-template-columns: minmax(0, 1fr); }
+  .l2-category-grid,
+  .l2-product-grid,
+  .l2-services__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .l2-service-offer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .l2-service-offer__image {
+    width: 100%;
+    height: 140px;
   }
 }

@@ -1321,8 +1321,10 @@ function AccountStyles() {
         .account-welcome, .account-card { padding: 17px; }
         .account-stats { gap: 8px; }
         .account-stat { padding: 12px 10px; }
-        .account-stat span { font-size: 11px; }
+        .account-stat span { font-size: 13px; }
         .account-stat strong { font-size: 22px; }
+        .account-button, .account-tab { min-height: 44px; font-size: 14px; }
+        .account-dashboard input, .account-dashboard select, .account-dashboard textarea { min-height: 44px; font-size: 16px; }
         .account-page-heading { align-items: flex-start; flex-direction: column; }
         .account-filters, .account-filters label { width: 100%; }
         .account-order { padding: 15px; }
@@ -1330,7 +1332,7 @@ function AccountStyles() {
         .account-form-grid { grid-template-columns: minmax(0,1fr); }
         .account-default-address { flex-direction: column; }
         .account-timeline { gap: 2px; }
-        .account-timeline li { font-size: 9px; }
+        .account-timeline li { font-size: 11px; }
         .account-timeline li:not(:last-child)::after { left: calc(50% + 13px); right: calc(-50% + 13px); }
         .account-order-item { grid-template-columns: 40px minmax(0,1fr) auto; gap: 8px; }
         .account-order-item.is-selectable { grid-template-columns: 18px 40px minmax(0,1fr) auto; }
