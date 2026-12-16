@@ -19,6 +19,21 @@ Recent work ne `src/CustomerDashboard.jsx` ko ek compact customer-account experi
 
 > Account ka layout existing hai. Customer login, addresses, and orders are backed by MongoDB. Checkout payment processing abhi bhi simulated hai.
 
+### Ready-made project kit options and stock-safe checkout
+
+Latest updates ne ready-made projects ke liye multiple kit variants aur stock-safe ordering add kiye hain:
+
+- Admin → Ready-made projects ab har project ke liye 1–6 kit options manage karta hai: naam, description, price, MRP, stock, SKU, includes, enabled/default/recommended status aur option ordering.
+- Product detail page par customer kit option choose karta hai, including option-specific price/MRP/SKU/stock aur included-items list.
+- Cart har product aur selected kit option ko separate line ke roop mein store karta hai; same product ke alag kits separate rehte hain aur quantity selected-kit stock se cap hoti hai.
+- Cart/checkout MongoDB catalog se latest option stock aur availability reconcile karte hain; unavailable ya out-of-stock kit options checkout se pehle block ho jaate hain.
+- Checkout aur order API MongoDB se option price aur stock resolve karte hain, taaki cart ka stale/client price final order amount mein use na ho.
+- Confirmed project orders selected kit option ka naam, price, SKU aur includes snapshot store karte hain; order creation atomic stock decrement ke saath hoti hai.
+- Kit option ke liye low-stock aur out-of-stock transitions admin notification emails trigger karte hain, aur low-stock summary existing products ke saath kit options ko bhi report karti hai.
+- Product/project admin list ab project kit count aur lowest enabled price/default-option stock dikhati hai.
+- Existing projects ko one-time Standard kit option mein migrate karne ke liye `npm run migrate:project-kits` script aur `scripts/migrate-project-kit-options.mjs` migration add ki gayi hai.
+- Kit option schema, migration fallback aur storefront helpers ke liye focused validation/tests aur standalone `Standard` fallback rakha gaya hai.
+
 ## 1. Project overview
 
 Mitra Shop electronics, components, development boards aur maker kits browse karne ke liye storefront hai; audience makers, learners aur electronics hobbyists hain. `app/admin/` isi project ka e-commerce admin panel hai. Purana DPS school dashboard is app ka hissa nahi hai.
@@ -96,13 +111,25 @@ node --env-file=.env.local scripts/backfill-project-slugs.mjs
 node --env-file=.env.local scripts/backfill-project-slugs.mjs --apply
 ```
 
+### Ready-made project kit options
+
+Each ready-made project supports 1–6 independently priced kit options, including optional MRP/SKU, finite or `Unlimited` stock, includes, default/recommended flags, and an enabled toggle. New project orders store the chosen option name, price, and includes snapshot; the order API always reads prices and stock from MongoDB.
+
+After deploying this feature, back up MongoDB and run this idempotent migration once to give existing projects a `Standard` option populated from their current price, MRP, stock, SKU, and includes:
+
+```powershell
+npm run migrate:project-kits
+```
+
+The script only updates projects that do not already have kit options. Admin → Ready-made projects then shows the lowest enabled price and option count.
+
 ### Product CSV import/export
 
 Admin → Products can export current search/category/status filters or all products (ready-made projects are excluded). CSV columns are `name,slug,categoryId,categoryName,price,mrp,stock,sku,status,description,imageUrl,createdAt`; exports include a UTF-8 BOM and quote commas, quotes, and embedded newlines. Bulk import accepts category IDs, with category slug/name and the legacy `category` column as fallbacks; blank category cells preserve uncategorized products. Use Update existing to round-trip exported products; an exported `status` is preserved, while older imports without that column create drafts.
 
 ### Cart stock and product views
 
-The browser cart keeps one line per product and caps quantity using the latest catalog stock when the cart is reconciled. Checkout remains authoritative and validates/decrements stock in MongoDB. Product view counts are stored on published products; a first-party HttpOnly visitor cookie is hashed before daily deduplication. Known bot user agents and authenticated admins are excluded, though user-agent filtering is best-effort.
+The browser cart keeps one line per product and selected kit option, and caps quantity using the latest catalog stock when the cart is reconciled. Checkout remains authoritative and validates/decrements stock and resolves prices in MongoDB. Product view counts are stored on published products; a first-party HttpOnly visitor cookie is hashed before daily deduplication. Known bot user agents and authenticated admins are excluded, though user-agent filtering is best-effort.
 
 If MongoDB auto-index creation is disabled, create the view deduplication and TTL indexes once before enabling production view counting:
 

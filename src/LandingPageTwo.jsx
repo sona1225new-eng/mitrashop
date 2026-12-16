@@ -7,6 +7,7 @@ import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
 import { useStorefrontData, productImageUrl } from "./StorefrontData.jsx";
 import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
+import { getProjectFromPrice } from "./lib/projectKitOptions.js";
 
 const imageUrl = (image, width = 700) => productImageUrl(image, width, 82);
 
@@ -1102,7 +1103,6 @@ function ReadyMadeProjects() {
           {readyMadeProjects.map((project) => {
             const slug = project.slug || project.id;
             const href = `/product/${slug}`;
-            const mrp = project.mrp ?? project.oldPrice;
             const level = project.level || "Beginner";
             const levelTone = level.toLowerCase();
             const cartQuantity = getCartQuantity(project.id);
@@ -1153,8 +1153,7 @@ function ReadyMadeProjects() {
                       {project.reviews ? <small>({project.reviews})</small> : null}
                     </div>
                     <div className="l2-ready-card__price">
-                      <strong>{rupees(project.price)}</strong>
-                      {mrp && mrp > project.price ? <del>{rupees(mrp)}</del> : null}
+                      <strong>From {rupees(getProjectFromPrice(project))}</strong>
                     </div>
                   </div>
                   {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}

@@ -200,9 +200,11 @@ export async function notifyAdminLowStock(product) {
     createNotification({
       role: "admin",
       type: "low_stock",
-      title: isOutOfStock ? `Out of stock: ${product.name}` : `Low stock: ${product.name}`,
-      message: `${product.name} has ${product.stock} unit(s) remaining (threshold ${threshold}).`,
-      link: `/admin/inventory?stock=${isOutOfStock ? "out" : "low"}`,
+      title: isOutOfStock ? `Out of stock: ${product.name}${product.kitOptionName ? ` — ${product.kitOptionName}` : ""}` : `Low stock: ${product.name}${product.kitOptionName ? ` — ${product.kitOptionName}` : ""}`,
+      message: `${product.name}${product.kitOptionName ? ` (${product.kitOptionName})` : ""} has ${product.stock} unit(s) remaining (threshold ${threshold}).`,
+      link: product.kitOptionName
+        ? "/admin/projects"
+        : `/admin/inventory?stock=${isOutOfStock ? "out" : "low"}`,
     }),
     adminEmail
       ? sendEmail({ to: adminEmail, ...template, type: "admin_low_stock_alert" })

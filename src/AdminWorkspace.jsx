@@ -7,6 +7,7 @@ import { createSampleCsv } from "./lib/csvParser.js";
 import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "./lib/seoDefaults.js";
 import { slugifyProjectTitle } from "./lib/projectSlugs.js";
+import { getProjectFromPrice } from "./lib/projectKitOptions.js";
 
 const navigation = [
   ["dashboard", "Overview", "overview", "/admin"],
@@ -406,7 +407,10 @@ function DashboardPage() {
 const emptyProduct = (type = "product") => ({
   name: "", slug: "", description: "", images: [], price: "", mrp: "", stock: 0, lowStockThreshold: 5, sku: "",
   category: "", brand: "", type, level: type === "project" ? "Beginner" : "",
-  included: [], featured: false, status: "draft", rating: 0, reviews: 0, badge: "",
+  included: [], kitOptions: type === "project" ? [{
+    name: "Standard", description: "", price: "", mrp: "", stock: 0, sku: "",
+    includes: [], enabled: true, isDefault: true, recommended: false,
+  }] : [], featured: false, status: "draft", rating: 0, reviews: 0, badge: "",
 });
 const emptyCategory = () => ({ name: "", slug: "", parent: null, image: "", description: "", order: 0, active: true });
 const emptyArticle = () => ({
@@ -424,14 +428,27 @@ function flattenCategories(categories, depth = 0, result = []) {
 }
 
 function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
-  const [form, setForm] = useState(item ? {
+  const initialForm = item ? {
     ...emptyProduct(type),
     ...item,
     category: item.category?._id || item.category || "",
     images: item.images || [],
     mrp: item.mrp ?? "",
     included: item.included || [],
-  } : emptyProduct(type));
+    kitOptions: type === "project" && item.kitOptions?.length ? item.kitOptions : type === "project" ? [{
+      name: "Standard",
+      description: "",
+      price: item.price ?? "",
+      mrp: item.mrp ?? "",
+      stock: item.stock ?? 0,
+      sku: item.sku || "",
+      includes: item.included || [],
+      enabled: true,
+      isDefault: true,
+      recommended: false,
+    }] : [],
+  } : emptyProduct(type);
+  const [form, setForm] = useState(initialForm);
   const [includedInput, setIncludedInput] = useState((item?.included || []).join(", "));
   const [projectSlugEdited, setProjectSlugEdited] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -440,6 +457,39 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
 
   function update(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function updateKitOption(index, field, value) {
+    const options = form.kitOptions.map((option) => ({ ...option }));
+    if (field === "isDefault" && value) {
+      options.forEach((option, optionIndex) => { option.isDefault = optionIndex === index; });
+    } else if (field === "recommended" && value) {
+      options.forEach((option, optionIndex) => { option.recommended = optionIndex === index; });
+    } else {
+      options[index][field] = value;
+      if (field === "enabled" && !value && options[index].isDefault) {
+        options[index].isDefault = false;
+        const nextEnabled = options.findIndex((option) => option.enabled);
+        if (nextEnabled >= 0) options[nextEnabled].isDefault = true;
+      }
+    }
+    update("kitOptions", options);
+  }
+
+  function addKitOption() {
+    if (form.kitOptions.length >= 6) return;
+    update("kitOptions", [...form.kitOptions, {
+      name: "", description: "", price: "", mrp: "", stock: 0, sku: "",
+      includes: [], enabled: true, isDefault: false, recommended: false,
+    }]);
+  }
+
+  function moveKitOption(index, direction) {
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= form.kitOptions.length) return;
+    const options = [...form.kitOptions];
+    [options[index], options[nextIndex]] = [options[nextIndex], options[index]];
+    update("kitOptions", options);
   }
 
   function updateName(value) {
@@ -472,7 +522,25 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
 
   async function submit(event) {
     event.preventDefault();
-    const payload = { ...form, type, included: includedInput.split(",").map((value) => value.trim()).filter(Boolean) };
+    const enabledOptions = form.kitOptions.filter((option) => option.enabled);
+    const cheapestOption = enabledOptions.reduce((lowest, option) => !lowest || Number(option.price) < Number(lowest.price) ? option : lowest, null);
+    const defaultOption = enabledOptions.find((option) => option.isDefault) || enabledOptions[0];
+    const payload = {
+      ...form,
+      type,
+      included: includedInput.split(",").map((value) => value.trim()).filter(Boolean),
+      ...(type === "project" ? {
+        price: cheapestOption?.price ?? form.price,
+        mrp: cheapestOption?.mrp ?? null,
+        stock: defaultOption?.stock === "Unlimited" ? 0 : defaultOption?.stock ?? 0,
+        sku: defaultOption?.sku || "",
+        kitOptions: form.kitOptions.map((option) => ({
+          ...option,
+          stock: typeof option.stock === "string" && option.stock.trim().toLowerCase() === "unlimited" ? null : option.stock,
+          includes: typeof option.includes === "string" ? option.includes.split("\n").map((value) => value.trim()).filter(Boolean) : option.includes,
+        })),
+      } : {}),
+    };
     const parsed = productSchema.safeParse(payload);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message || "Please correct the form.");
@@ -513,15 +581,47 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
           <label className="admin-field">Slug<input value={form.slug} onChange={(event) => updateSlug(event.target.value)} required />{type === "project" && <small>Auto-generated from the title until edited. Changing it redirects the old project URL.</small>}</label>
           <label className="admin-field">Category<select value={form.category} onChange={(event) => update("category", event.target.value)} required><option value="">Select category</option>{allCategories.map((category) => <option key={category._id} value={category._id}>{`${"— ".repeat(category.depth)}${category.name}`}</option>)}</select></label>
           <label className="admin-field">Brand<input value={form.brand} onChange={(event) => update("brand", event.target.value)} /></label>
-          <label className="admin-field">Price (₹)<input type="number" min="0" step="0.01" value={form.price} onChange={(event) => update("price", event.target.value)} required /></label>
-          <label className="admin-field">MRP (₹)<input type="number" min="0" step="0.01" value={form.mrp} onChange={(event) => update("mrp", event.target.value)} /></label>
-          <label className="admin-field">Stock<input type="number" min="0" step="1" value={form.stock} onChange={(event) => update("stock", event.target.value)} required /></label>
+          {type === "product" && <>
+            <label className="admin-field">Price (₹)<input type="number" min="0" step="0.01" value={form.price} onChange={(event) => update("price", event.target.value)} required /></label>
+            <label className="admin-field">MRP (₹)<input type="number" min="0" step="0.01" value={form.mrp} onChange={(event) => update("mrp", event.target.value)} /></label>
+            <label className="admin-field">Stock<input type="number" min="0" step="1" value={form.stock} onChange={(event) => update("stock", event.target.value)} required /></label>
+          </>}
           {type === "product" && <label className="admin-field">SKU (optional)<input value={form.sku || ""} maxLength="100" onChange={(event) => update("sku", event.target.value)} /></label>}
           {type === "product" && <label className="admin-field">Low stock threshold<input type="number" min="0" max="10000" step="1" value={form.lowStockThreshold} onChange={(event) => update("lowStockThreshold", event.target.value)} required /><small>Alert when stock falls to this quantity or lower.</small></label>}
           <label className="admin-field">Status<select value={form.status} onChange={(event) => update("status", event.target.value)}><option value="draft">Draft</option><option value="published">Published</option></select></label>
           {type === "project" && <>
             <label className="admin-field">Level<select value={form.level} onChange={(event) => update("level", event.target.value)}><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
             <label className="admin-field admin-field--full">Included items<input value={includedInput} onChange={(event) => setIncludedInput(event.target.value)} placeholder="Hardware kit, code, PDF guide" /><small>Separate items with commas.</small></label>
+            <div className="admin-field admin-field--full">
+              <div className="admin-kit-options-heading"><strong>Kit options</strong><span>1–6 options · enable at least one</span></div>
+              <div className="admin-kit-options">
+                {form.kitOptions.map((option, index) => <section className="admin-kit-option" key={option._id || `kit-${index}`}>
+                  <div className="admin-kit-option__heading">
+                    <strong>Option {index + 1}</strong>
+                    <div className="admin-kit-option__order">
+                      <button type="button" onClick={() => moveKitOption(index, -1)} disabled={index === 0} aria-label={`Move option ${index + 1} up`}>↑</button>
+                      <button type="button" onClick={() => moveKitOption(index, 1)} disabled={index === form.kitOptions.length - 1} aria-label={`Move option ${index + 1} down`}>↓</button>
+                      <button type="button" onClick={() => update("kitOptions", form.kitOptions.filter((_, optionIndex) => optionIndex !== index))} disabled={form.kitOptions.length === 1}>Remove</button>
+                    </div>
+                  </div>
+                  <div className="admin-form-grid">
+                    <label className="admin-field">Name<input value={option.name} maxLength="100" onChange={(event) => updateKitOption(index, "name", event.target.value)} required /></label>
+                    <label className="admin-field">Short description<textarea rows="2" maxLength="300" value={option.description || ""} onChange={(event) => updateKitOption(index, "description", event.target.value)} /></label>
+                    <label className="admin-field">Price (₹)<input type="number" min="0" step="0.01" value={option.price} onChange={(event) => updateKitOption(index, "price", event.target.value)} required /></label>
+                    <label className="admin-field">MRP (₹, optional)<input type="number" min="0" step="0.01" value={option.mrp ?? ""} onChange={(event) => updateKitOption(index, "mrp", event.target.value)} /></label>
+                    <label className="admin-field">Stock<input value={option.stock ?? "Unlimited"} onChange={(event) => updateKitOption(index, "stock", event.target.value)} inputMode="numeric" placeholder="Unlimited" /><small>Enter a quantity or Unlimited.</small></label>
+                    <label className="admin-field">SKU (optional)<input maxLength="100" value={option.sku || ""} onChange={(event) => updateKitOption(index, "sku", event.target.value)} /></label>
+                    <label className="admin-field admin-field--full">Includes<textarea rows="3" value={Array.isArray(option.includes) ? option.includes.join("\n") : option.includes || ""} onChange={(event) => updateKitOption(index, "includes", event.target.value)} placeholder={"ESP32 board\nRelay module"} /><small>One item per line.</small></label>
+                    <div className="admin-kit-option__flags admin-field--full">
+                      <label className="admin-check"><input type="checkbox" checked={Boolean(option.enabled)} onChange={(event) => updateKitOption(index, "enabled", event.target.checked)} /> Enabled</label>
+                      <label className="admin-check"><input type="radio" name="default-kit-option" checked={Boolean(option.isDefault)} disabled={!option.enabled} onChange={() => updateKitOption(index, "isDefault", true)} /> Default</label>
+                      <label className="admin-check"><input type="radio" name="recommended-kit-option" checked={Boolean(option.recommended)} onChange={() => updateKitOption(index, "recommended", true)} /> Recommended</label>
+                    </div>
+                  </div>
+                </section>)}
+              </div>
+              <button type="button" className="admin-button admin-button--secondary admin-kit-add" onClick={addKitOption} disabled={form.kitOptions.length >= 6}>+ Add kit option</button>
+            </div>
           </>}
           <label className="admin-field admin-field--full">Description<textarea rows="3" value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
           <div className="admin-field admin-field--full"><span className="admin-label">Images</span><div className="admin-upload-row"><label className="admin-upload-button">Upload image<input type="file" accept="image/*" disabled={busy} onChange={(event) => event.target.files?.[0] && uploadImage(event.target.files[0])} /></label><small>Uploads are signed and stored in Cloudinary.</small></div><div className="admin-image-list">{form.images.map((image, index) => <div key={`${image}-${index}`}><img src={image.startsWith("http") ? image : `https://images.unsplash.com/${image}?auto=format&fit=crop&w=120&q=80`} alt="" /><span>{image}</span><button type="button" onClick={() => update("images", form.images.filter((_, imageIndex) => imageIndex !== index))} aria-label="Remove image">×</button></div>)}</div></div>
@@ -1388,9 +1488,14 @@ function ProductsPage({ type, notify }) {
       <section className="admin-panel">
         <div className={`admin-toolbar${type === "product" ? " admin-products-toolbar" : ""}`}><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder={`Search ${type === "project" ? "projects" : "products"}…`} /></label><select aria-label="Filter by category" value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); }}><option value="">All categories</option>{flatCategories.map((entry) => <option key={entry._id} value={entry._id}>{`${"— ".repeat(entry.depth)}${entry.name}`}</option>)}</select><select aria-label="Filter by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select>{type === "product" && <select aria-label="Sort by" value={sort} onChange={(event) => { setPage(1); setSort(event.target.value); }}><option value="newest">Sort by: Newest</option><option value="most_viewed">Sort by: Most viewed</option></select>}</div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading {title.toLowerCase()}…</div> : <DataTable headers={type === "product" ? ["Item", "Category", "Price", "Stock", "Views", "Status", "Actions"] : ["Item", "Category", "Price", "Stock", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading {title.toLowerCase()}…</div> : <DataTable headers={type === "product" ? ["Item", "Category", "Price", "Stock", "Views", "Status", "Actions"] : ["Item", "Category", "From", "Kit options", "Stock", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
           <td data-label="Item"><div className="admin-product-cell">{item.images?.[0] && <img src={item.images[0].startsWith("http") ? item.images[0] : `https://images.unsplash.com/${item.images[0]}?auto=format&fit=crop&w=100&q=80`} alt="" />}<span><strong>{item.name}</strong><small>/{item.slug}</small></span></div></td>
-          <td data-label="Category">{item.category?.name || "Unassigned"}</td><td data-label="Price">{money(item.price)}{item.mrp && <small className="admin-subtext">MRP {money(item.mrp)}</small>}</td><td data-label="Stock">{item.stock}</td>{type === "product" && <td data-label="Views">{Number(item.views || 0).toLocaleString("en-IN")}</td>}<td data-label="Status"><StatusPill status={item.status} /></td>
+          <td data-label="Category">{item.category?.name || "Unassigned"}</td>{type === "project" ? <>
+            <td data-label="From">{money(getProjectFromPrice(item))}</td>
+            <td data-label="Kit options">{item.kitOptions?.length || 1}</td>
+          </> : <td data-label="Price">{money(item.price)}{item.mrp && <small className="admin-subtext">MRP {money(item.mrp)}</small>}</td>}<td data-label="Stock">{type === "project" && item.kitOptions?.length
+            ? (item.kitOptions.find((option) => option.isDefault && option.enabled) || item.kitOptions.find((option) => option.enabled))?.stock ?? "Unlimited"
+            : item.stock}</td>{type === "product" && <td data-label="Views">{Number(item.views || 0).toLocaleString("en-IN")}</td>}<td data-label="Status"><StatusPill status={item.status} /></td>
           <td data-label="Actions"><div className="admin-row-actions"><button type="button" onClick={() => setEditor(item)}>Edit</button><button type="button" onClick={() => toggleStatus(item)}>{item.status === "published" ? "Make draft" : "Publish"}</button><button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
         </tr>)} emptyText={`No ${title.toLowerCase()} match those filters.`} />}
         {!loading && pages > 1 && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
@@ -1781,7 +1886,7 @@ function OrderDetails({ order, onClose, onDelete, onStatusChange, onRequestStatu
           <section className="admin-detail-card"><h3>Customer</h3><strong>{order.customer?.fullName}</strong><p>{order.customer?.email}</p><p>{order.customer?.mobile}</p><small>Order date: {dateText(order.createdAt)}</small></section>
           <section className="admin-detail-card"><h3>Delivery address</h3><strong>{address.fullName}</strong><p>{[address.address, address.landmark, address.city, address.state, address.pincode].filter(Boolean).join(", ")}</p><p>{address.mobile}</p><a className="admin-text-link" href={mapUrl} target="_blank" rel="noreferrer">View on map ↗</a></section>
         </div>
-        <section className="admin-detail-card admin-order-items"><h3>Items</h3>{order.items?.map((item) => <div className="admin-order-item" key={item.id}><span>{item.name}<small>{item.quantity} × {money(item.price)}</small></span><strong>{money(item.total)}</strong></div>)}<div className="admin-order-total"><span>Total</span><strong>{money(order.total)}</strong></div><p className="admin-payment-note">Payment: {order.payment?.label} · {order.payment?.status}</p></section>
+        <section className="admin-detail-card admin-order-items"><h3>Items</h3>{order.items?.map((item, index) => <div className="admin-order-item" key={`${item.id}-${item.kitOptionId || index}`}><span>{item.name}{item.kitOptionName && <small>{item.kitOptionName}</small>}<small>{item.quantity} × {money(item.price)}</small></span><strong>{money(item.total)}</strong></div>)}<div className="admin-order-total"><span>Total</span><strong>{money(order.total)}</strong></div><p className="admin-payment-note">Payment: {order.payment?.label} · {order.payment?.status}</p></section>
         <section className="admin-detail-card admin-order-requests">
           <div className="admin-panel__heading"><div><h3>Customer requests</h3><p>Cancellation, return, and exchange requests for this order.</p></div></div>
           {order.orderRequests?.length ? <div className="admin-order-request-list">{order.orderRequests.map((orderRequest) => {

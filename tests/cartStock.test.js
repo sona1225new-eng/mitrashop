@@ -25,6 +25,16 @@ test("additions merge into one line and only add the stock remaining", () => {
   assert.equal(getCartQuantity(second.items, product.id), 3);
 });
 
+test("different project kit options stay on separate lines while repeated options merge", () => {
+  const guide = { ...product, id: "smart-home", selectedKitOption: { id: "guide", name: "Guide only" } };
+  const kit = { ...product, id: "smart-home", selectedKitOption: { id: "kit", name: "Basic kit" } };
+  const first = addCartProduct([], guide);
+  const second = addCartProduct(first.items, kit);
+  const third = addCartProduct(second.items, guide, 2);
+  assert.equal(third.items.length, 2);
+  assert.deepEqual(third.items.map((item) => [item.product.selectedKitOption.id, item.quantity]), [["guide", 3], ["kit", 1]]);
+});
+
 test("cart quantity updates are capped and remove products that reach zero stock", () => {
   const capped = setCartItemQuantity([{ product, quantity: 1 }], product.id, 5);
   assert.equal(capped.quantity, 3);

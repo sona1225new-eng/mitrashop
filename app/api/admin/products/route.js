@@ -8,6 +8,7 @@ import { getAvailableProjectSlug } from "../../../../src/lib/projectSlugAvailabi
 import Category from "../../../../src/models/Category.js";
 import Product from "../../../../src/models/Product.js";
 import ProductSlugRedirect from "../../../../src/models/ProductSlugRedirect.js";
+import { syncLegacyProjectFields } from "../../../../src/lib/projectKitOptions.js";
 import mongoose from "mongoose";
 
 export async function GET(request) {
@@ -44,7 +45,7 @@ export async function POST(request) {
     if (!(await Category.exists({ _id: parsed.data.category }))) {
       return Response.json({ error: "Select an existing category." }, { status: 400 });
     }
-    const data = { ...parsed.data };
+    const data = syncLegacyProjectFields({ ...parsed.data });
     if (data.type === "project") {
       data.slug = await getAvailableProjectSlug(data.slug);
     } else if (await ProductSlugRedirect.exists({ oldSlug: data.slug })) {

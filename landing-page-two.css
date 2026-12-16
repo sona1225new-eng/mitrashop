@@ -1330,10 +1330,16 @@
     display: none;
   }
   .l2-ready-projects__viewport {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+    overflow: visible;
+    touch-action: auto;
   }
   .l2-ready-card {
-    flex: 0 0 min(82vw, 300px);
+    width: 100%;
+    min-width: 0;
+    flex: none;
   }
 }
 

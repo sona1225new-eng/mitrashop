@@ -15,9 +15,25 @@ function mergeProduct(current, incoming) {
   return { ...current, ...incoming };
 }
 
+export function getCartProductKey(productId, kitOptionId = "") {
+  return kitOptionId ? `${productId}::kit:${kitOptionId}` : productId;
+}
+
+function getItemKey(item) {
+  return getCartProductKey(item?.product?.id, item?.product?.selectedKitOption?.id || item?.product?.kitOptionId || "");
+}
+
 function sameSnapshot(left, right) {
   const keys = new Set([...Object.keys(left || {}), ...Object.keys(right || {})]);
-  return [...keys].every((key) => left?.[key] === right?.[key]);
+  return [...keys].every((key) => {
+    const previous = left?.[key];
+    const next = right?.[key];
+    if (previous === next) return true;
+    return previous !== null && next !== null
+      && typeof previous === "object"
+      && typeof next === "object"
+      && JSON.stringify(previous) === JSON.stringify(next);
+  });
 }
 
 export function normalizeCart(items) {
@@ -25,8 +41,9 @@ export function normalizeCart(items) {
   const byProduct = new Map();
   for (const item of items) {
     if (!item?.product?.id || !Number.isInteger(item.quantity) || item.quantity <= 0) continue;
-    const existing = byProduct.get(item.product.id);
-    byProduct.set(item.product.id, {
+    const key = getItemKey(item);
+    const existing = byProduct.get(key);
+    byProduct.set(key, {
       product: existing ? mergeProduct(existing.product, item.product) : item.product,
       quantity: (existing?.quantity || 0) + item.quantity,
     });
@@ -37,13 +54,18 @@ export function normalizeCart(items) {
   }).filter((item) => item.quantity > 0);
 }
 
-export function getCartQuantity(items, productId) {
-  return items.find((item) => item.product.id === productId)?.quantity || 0;
+export function getCartQuantity(items, productId, kitOptionId = "") {
+  if (!kitOptionId) {
+    return items.reduce((total, item) => item.product.id === productId ? total + item.quantity : total, 0);
+  }
+  const key = getCartProductKey(productId, kitOptionId);
+  return items.find((item) => getItemKey(item) === key)?.quantity || 0;
 }
 
 export function addCartProduct(items, product, requestedQuantity = 1) {
   const requested = Number.isInteger(requestedQuantity) && requestedQuantity > 0 ? requestedQuantity : 1;
-  const existing = items.find((item) => item.product.id === product.id);
+  const key = getItemKey({ product });
+  const existing = items.find((item) => getItemKey(item) === key);
   const currentProduct = existing ? mergeProduct(existing.product, product) : product;
   const limit = getProductStockLimit(currentProduct);
   const currentQuantity = Math.min(existing?.quantity || 0, limit ?? Infinity);
@@ -51,7 +73,7 @@ export function addCartProduct(items, product, requestedQuantity = 1) {
   const added = Math.min(requested, available);
   const quantity = currentQuantity + added;
   const nextItems = items.flatMap((item) => {
-    if (item.product.id !== product.id) return [item];
+    if (getItemKey(item) !== key) return [item];
     return quantity > 0 ? [{ product: currentProduct, quantity }] : [];
   });
   if (!existing && quantity > 0) nextItems.push({ product: currentProduct, quantity });
@@ -63,8 +85,9 @@ export function addCartProduct(items, product, requestedQuantity = 1) {
   };
 }
 
-export function setCartItemQuantity(items, productId, requestedQuantity, currentProduct) {
-  const existing = items.find((item) => item.product.id === productId);
+export function setCartItemQuantity(items, productId, requestedQuantity, currentProduct, kitOptionId = "") {
+  const key = getCartProductKey(productId, kitOptionId);
+  const existing = items.find((item) => getItemKey(item) === key);
   if (!existing) return { items, quantity: 0, limited: false, available: null };
   const product = currentProduct ? mergeProduct(existing.product, currentProduct) : existing.product;
   const limit = getProductStockLimit(product);
@@ -80,7 +103,7 @@ export function setCartItemQuantity(items, productId, requestedQuantity, current
     return { items, quantity, limited, available };
   }
   const nextItems = items.flatMap((item) => {
-    if (item.product.id !== productId) return [item];
+    if (getItemKey(item) !== key) return [item];
     return quantity > 0 ? [{ product, quantity }] : [];
   });
   return { items: nextItems, quantity, limited, available };

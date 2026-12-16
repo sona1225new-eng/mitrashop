@@ -397,7 +397,7 @@ function OrderActions({ order, onOrderUpdated }) {
               />
             )}
             {item.image ? <img src={imageUrl(item.image)} alt={item.name || "Order item"} /> : <span className="account-product-placeholder" aria-hidden="true">MS</span>}
-            <span className="account-item-name">{item.name || "Item"}{!eligibleIndexes.includes(index) && <small className="account-item-requested">Request already submitted</small>}</span>
+            <span className="account-item-name">{item.name || "Item"}{item.kitOptionName && <small>{item.kitOptionName}</small>}{!eligibleIndexes.includes(index) && <small className="account-item-requested">Request already submitted</small>}</span>
             <span>Qty {item.quantity || 1}</span>
             <strong>{money(item.total ?? (item.price || 0) * (item.quantity || 1))}</strong>
           </div>

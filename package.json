@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "seed": "node --env-file=.env.local scripts/seed.mjs"
+    "seed": "node --env-file=.env.local scripts/seed.mjs",
+    "migrate:project-kits": "node --env-file=.env.local scripts/migrate-project-kit-options.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

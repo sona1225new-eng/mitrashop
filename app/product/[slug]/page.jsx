@@ -3,6 +3,7 @@ import { permanentRedirect } from "next/navigation";
 import { resolveProjectSlugRedirect } from "../../../src/lib/projectSlugAvailability.js";
 import { loadStorefrontCatalog } from "../../../src/lib/storefrontCatalog.js";
 import { absoluteUrl, buildMetadata, getSeoSettings, serializeJsonLd } from "../../../src/lib/seo.js";
+import { getProjectKitOptions, getProjectFromPrice } from "../../../src/lib/projectKitOptions.js";
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
@@ -33,7 +34,26 @@ export default async function ProductPage({ params }) {
     image: (product.images?.length ? product.images : [product.image]).filter(Boolean).map(absoluteUrl),
     ...(product.sku ? { sku: product.sku } : {}),
     category: product.category,
-    offers: {
+    offers: product.type === "project" ? {
+      "@type": "AggregateOffer",
+      url: absoluteUrl(`/product/${product.slug}`),
+      priceCurrency: "INR",
+      lowPrice: getProjectFromPrice(product),
+      highPrice: Math.max(getProjectFromPrice(product), ...getProjectKitOptions(product).filter((option) => option.enabled !== false).map((option) => Number(option.price))),
+      offerCount: getProjectKitOptions(product).length,
+      offers: getProjectKitOptions(product).map((option) => ({
+        "@type": "Offer",
+        name: option.name,
+        url: absoluteUrl(`/product/${product.slug}`),
+        priceCurrency: "INR",
+        price: option.price,
+        ...(option.sku ? { sku: option.sku } : {}),
+        availability: option.enabled !== false && (option.stock === null || option.stock === undefined || option.stock > 0)
+          ? "https://schema.org/InStock"
+          : "https://schema.org/OutOfStock",
+        itemCondition: "https://schema.org/NewCondition",
+      })),
+    } : {
       "@type": "Offer",
       url: absoluteUrl(`/product/${product.slug}`),
       priceCurrency: "INR",

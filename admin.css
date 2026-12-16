@@ -3260,3 +3260,16 @@
     font-size: 11px;
   }
 }
+
+.admin-kit-options-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.admin-kit-options-heading strong { color: #30243f; font-size: 16px; }
+.admin-kit-options-heading span { color: #7d738b; font-size: 12px; }
+.admin-kit-options { display: grid; gap: 12px; }
+.admin-kit-option { border: 1px solid #e8e0f2; border-radius: 14px; padding: 16px; background: #fff; }
+.admin-kit-option__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; color: #38294b; }
+.admin-kit-option__order { display: flex; gap: 6px; }
+.admin-kit-option__order button { min-height: 30px; border: 1px solid #e3d9ef; border-radius: 8px; padding: 0 9px; color: #6526c7; background: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.admin-kit-option__order button:disabled { opacity: .45; cursor: not-allowed; }
+.admin-kit-option__flags { display: flex; flex-wrap: wrap; gap: 16px; }
+.admin-kit-option__flags .admin-check { margin: 0; }
+.admin-kit-add { margin-top: 12px; }

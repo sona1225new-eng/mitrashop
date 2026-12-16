@@ -1,7 +1,25 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { addCartProduct, getCartQuantity, normalizeCart, setCartItemQuantity } from "./lib/cartStock.js";
+import { addCartProduct, getCartProductKey, getCartQuantity, getProductStockLimit, normalizeCart, setCartItemQuantity } from "./lib/cartStock.js";
+import { getDefaultProjectKitOption } from "./lib/projectKitOptions.js";
+
+function withDefaultKitOption(product) {
+  if (product?.type !== "project" || product.selectedKitOption || product.kitOptionId) return product;
+  const option = getDefaultProjectKitOption(product);
+  if (!option) return product;
+  const id = String(option.id || option._id || "standard");
+  return {
+    ...product,
+    price: Number(option.price) || 0,
+    oldPrice: option.mrp ?? undefined,
+    mrp: option.mrp ?? undefined,
+    stock: option.stock ?? null,
+    sku: option.sku || "",
+    included: option.includes || [],
+    selectedKitOption: { ...option, id },
+  };
+}
 
 const ShopStoreContext = createContext(null);
 const CART_KEY = "mitra-shop-cart";
@@ -76,24 +94,43 @@ export function ShopStoreProvider({ children }) {
     wishlist,
     cartCount: cart.reduce((total, item) => total + item.quantity, 0),
     wishlistCount: wishlist.length,
-    getCartQuantity(productId) {
-      return getCartQuantity(cart, productId);
+    getCartQuantity(productId, kitOptionId = "") {
+      return getCartQuantity(cart, productId, kitOptionId);
     },
     showToast: setToast,
     addToCart(product, quantity = 1) {
-      const result = addCartProduct(cartRef.current, product, quantity);
+      const selectedProduct = withDefaultKitOption(product);
+      const result = addCartProduct(cartRef.current, selectedProduct, quantity);
       updateCart(result.items);
-      setToast(result.limited ? `Only ${result.available ?? 0} left.` : `${product.name} added to your cart.`);
+      setToast(result.limited ? `Only ${result.available ?? 0} left.` : `${selectedProduct.name} added to your cart.`);
       return result.added;
     },
-    setQuantity(productId, quantity, currentProduct) {
-      const result = setCartItemQuantity(cartRef.current, productId, quantity, currentProduct);
+    setQuantity(productId, quantity, currentProduct, kitOptionId = "") {
+      const result = setCartItemQuantity(cartRef.current, productId, quantity, currentProduct, kitOptionId);
       updateCart(result.items);
       if (result.limited) setToast(`Only ${result.available ?? 0} left.`);
     },
-    removeFromCart(productId) {
-      const item = cartRef.current.find((entry) => entry.product.id === productId);
-      updateCart(cartRef.current.filter((entry) => entry.product.id !== productId));
+    migrateCartItem(oldProduct, selectedProduct, quantity) {
+      if (getProductStockLimit(selectedProduct) === 0) {
+        const oldKey = getCartProductKey(oldProduct.id);
+        updateCart(cartRef.current.map((item) => getCartProductKey(item.product.id) === oldKey
+          ? { product: selectedProduct, quantity }
+          : item));
+        setToast(`${selectedProduct.name} (${selectedProduct.selectedKitOption?.name || "kit option"}) is out of stock.`);
+        return;
+      }
+      const result = addCartProduct(cartRef.current, selectedProduct, quantity);
+      const oldKey = getCartProductKey(oldProduct.id);
+      updateCart(result.items.filter((item) => getCartProductKey(
+        item.product.id,
+        item.product.selectedKitOption?.id || item.product.kitOptionId || "",
+      ) !== oldKey));
+      if (result.limited) setToast(`Only ${result.available ?? 0} left.`);
+    },
+    removeFromCart(productId, kitOptionId = "") {
+      const selectedItem = kitOptionId ? `${productId}::kit:${kitOptionId}` : productId;
+      const item = cartRef.current.find((entry) => `${entry.product.id}${entry.product.selectedKitOption?.id ? `::kit:${entry.product.selectedKitOption.id}` : ""}` === selectedItem);
+      updateCart(cartRef.current.filter((entry) => `${entry.product.id}${entry.product.selectedKitOption?.id ? `::kit:${entry.product.selectedKitOption.id}` : ""}` !== selectedItem));
       if (item) setToast(`${item.product.name} removed from your cart.`);
     },
     toggleWishlist(product) {
@@ -109,15 +146,19 @@ export function ShopStoreProvider({ children }) {
       if (product) setToast(`${product.name} removed from your wishlist.`);
     },
     moveToCart(product) {
-      const result = addCartProduct(cartRef.current, product);
+      const selectedProduct = withDefaultKitOption(product);
+      const result = addCartProduct(cartRef.current, selectedProduct);
       updateCart(result.items);
-      if (result.added > 0) setWishlist((items) => items.filter((item) => item.id !== product.id));
+      if (result.added > 0) setWishlist((items) => items.filter((item) => item.id !== selectedProduct.id));
       setToast(result.limited
         ? `Only ${result.available ?? 0} left.`
-        : `${product.name} moved to your cart.`);
+        : `${selectedProduct.name} moved to your cart.`);
     },
     moveToWishlist(product) {
-      updateCart(cartRef.current.filter((item) => item.product.id !== product.id));
+      const kitOptionId = product.selectedKitOption?.id || "";
+      updateCart(cartRef.current.filter((item) => kitOptionId
+        ? !(item.product.id === product.id && item.product.selectedKitOption?.id === kitOptionId)
+        : item.product.id !== product.id));
       setWishlist((items) => items.some((item) => item.id === product.id) ? items : [...items, product]);
       setToast(`${product.name} saved for later.`);
     },

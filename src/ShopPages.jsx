@@ -6,7 +6,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { Footer, Header } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
-import { getProductStockLimit } from "./lib/cartStock.js";
+import { getCartProductKey, getProductStockLimit } from "./lib/cartStock.js";
+import { getDefaultProjectKitOption, getProjectFromPrice, getProjectKitOptions } from "./lib/projectKitOptions.js";
 import { pdfCategories, findCategoryBySlug } from "./categoriesData.js";
 import { findCatalogCategoryMatch, productImageUrl, useStorefrontData } from "./StorefrontData.jsx";
 import CategoryLanding from "./CategoryLanding.jsx";
@@ -83,6 +84,7 @@ function ProductCard({ product, categoryListing = false }) {
   const inStock = stockLimit === null || stockLimit > 0;
   const discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : null;
   const savings = product.oldPrice ? product.oldPrice - product.price : null;
+  const cardPrice = product.type === "project" ? getProjectFromPrice(product) : product.price;
   const rating = Number(product.rating) || 4;
   const filledStars = Math.max(0, Math.min(5, Math.round(rating)));
 
@@ -131,8 +133,8 @@ function ProductCard({ product, categoryListing = false }) {
           )}
         </div>
         <div className="shop-card-price-row">
-          <strong className="shop-card-price">{money(product.price)}</strong>
-          {product.oldPrice && <del className="shop-card-old-price">{money(product.oldPrice)}</del>}
+          <strong className="shop-card-price">{product.type === "project" ? `From ${money(cardPrice)}` : money(product.price)}</strong>
+          {product.type !== "project" && product.oldPrice && <del className="shop-card-old-price">{money(product.oldPrice)}</del>}
           {savings && <span className="shop-card-savings">Save {money(savings)}</span>}
         </div>
         {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
@@ -146,25 +148,60 @@ function ProductCard({ product, categoryListing = false }) {
 }
 
 function CartPage() {
-  const { cart, setQuantity, removeFromCart, moveToWishlist, moveToCart, wishlist, showToast } = useShopStore();
+  const { cart, setQuantity, removeFromCart, moveToWishlist, moveToCart, migrateCartItem, wishlist, showToast } = useShopStore();
   const { products: storefrontProducts, loading: catalogLoading, isFallback } = useStorefrontData();
   const productsById = useMemo(() => new Map(storefrontProducts.map((product) => [product.id, product])), [storefrontProducts]);
   const [couponInput, setCouponInput] = useState("");
   const [couponApplied, setCouponApplied] = useState(false);
   const [couponMessage, setCouponMessage] = useState("");
+  function getCurrentCartProduct(cartProduct) {
+    if (catalogLoading || isFallback) return cartProduct;
+    const currentProduct = productsById.get(cartProduct.id);
+    if (!currentProduct) return null;
+    const selectedKitOption = cartProduct.selectedKitOption
+      || (currentProduct.type === "project" ? getDefaultProjectKitOption(currentProduct) : null);
+    if (!selectedKitOption) return currentProduct;
+    const currentOption = getProjectKitOptions(currentProduct).find((option) => String(option.id || option._id || "standard") === String(selectedKitOption.id));
+    if (!currentOption) return {
+      ...cartProduct,
+      selectedKitOption: { ...selectedKitOption, enabled: false, stock: 0 },
+      stock: 0,
+    };
+    return {
+      ...currentProduct,
+      price: currentOption.price,
+      oldPrice: currentOption.mrp ?? undefined,
+      mrp: currentOption.mrp ?? undefined,
+      stock: currentOption.stock ?? null,
+      inStock: currentOption.enabled !== false && (currentOption.stock === null || currentOption.stock > 0),
+      sku: currentOption.sku || "",
+      included: currentOption.includes || [],
+      selectedKitOption: { ...currentOption, id: String(currentOption.id || currentOption._id || "standard") },
+    };
+  }
+
   useEffect(() => {
     if (catalogLoading || isFallback) return;
     for (const { product, quantity } of cart) {
-      const currentProduct = productsById.get(product.id);
+      const currentProduct = getCurrentCartProduct(product);
       if (currentProduct) {
-        setQuantity(product.id, quantity, currentProduct);
+        const selectedOption = currentProduct.selectedKitOption;
+        if (product.type === "project" && !product.selectedKitOption) {
+          migrateCartItem(product, currentProduct, quantity);
+          continue;
+        }
+        if (selectedOption && (selectedOption.enabled === false || selectedOption.stock === 0)) continue;
+        setQuantity(product.id, quantity, currentProduct, selectedOption?.id || "");
       } else {
-        removeFromCart(product.id);
+        removeFromCart(product.id, product.selectedKitOption?.id || "");
         showToast(`${product.name} is no longer available and was removed from your cart.`);
       }
     }
-  }, [cart, catalogLoading, isFallback, productsById, removeFromCart, setQuantity, showToast]);
-  const subtotal = cart.reduce((sum, item) => sum + (productsById.get(item.product.id)?.price ?? item.product.price) * item.quantity, 0);
+  }, [cart, catalogLoading, isFallback, productsById, removeFromCart, setQuantity, showToast, migrateCartItem]);
+  const currentCart = cart.map((item) => ({ ...item, product: getCurrentCartProduct(item.product) || item.product }));
+  const subtotal = currentCart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const unavailableInCart = currentCart.some(({ product }) => product.selectedKitOption
+    && (product.selectedKitOption.enabled === false || product.selectedKitOption.stock === 0));
   const discount = couponApplied ? Math.round(subtotal * 0.1) : 0;
   const shipping = subtotal - discount >= 1999 || subtotal === 0 ? 0 : 99;
   const total = subtotal - discount + shipping;
@@ -186,19 +223,21 @@ function CartPage() {
       {!cart.length ? <EmptyState icon="♡" title="Your cart is waiting for a good idea" text="Explore our maker-approved essentials and find just the right starting point." action="Shop now" href="/landing-page-two" /> : (
         <div className="shop-cart-layout">
           <section className="shop-cart-items" aria-label="Cart items">
-            {cart.map(({ product, quantity }) => {
-              const currentProduct = productsById.get(product.id) || product;
+            {currentCart.map(({ product: currentProduct, quantity }) => {
               const saved = wishlist.some((item) => item.id === currentProduct.id);
               const stockLimit = getProductStockLimit(currentProduct);
-              return <article className="shop-cart-item" key={product.id}>
+              const kitOptionId = currentProduct.selectedKitOption?.id || "";
+              const optionUnavailable = currentProduct.selectedKitOption
+                && (currentProduct.selectedKitOption.enabled === false || currentProduct.selectedKitOption.stock === 0);
+              return <article className="shop-cart-item" key={getCartProductKey(currentProduct.id, kitOptionId)}>
                 <a className="shop-cart-item__image" href={`/product/${currentProduct.id}`}><img src={imageUrl(currentProduct.image, 360)} alt={currentProduct.name} /></a>
-                <div className="shop-cart-item__info"><span className="shop-product-category">{currentProduct.category}</span><h2><a href={`/product/${currentProduct.id}`}>{currentProduct.name}</a></h2><p>Variant: Standard <span>·</span> <b className={`shop-stock shop-stock--inline${stockLimit === 0 ? " is-unavailable" : ""}`}><i /> {stockLimit === 0 ? "Out of stock" : "In stock"}</b></p><div className="shop-cart-item__actions"><div className="shop-quantity"><button type="button" aria-label={`Decrease ${currentProduct.name} quantity`} disabled={quantity <= 1} onClick={() => setQuantity(currentProduct.id, quantity - 1, currentProduct)}>−</button><span>{quantity}</span><button type="button" aria-label={`Increase ${currentProduct.name} quantity`} disabled={catalogLoading} onClick={() => setQuantity(currentProduct.id, quantity + 1, currentProduct)}>+</button></div><button className="shop-inline-action" type="button" onClick={() => moveToWishlist(currentProduct)}>{saved ? "♡ Saved for later" : "♡ Save for later"}</button><button className="shop-inline-action shop-inline-action--muted" type="button" onClick={() => removeFromCart(currentProduct.id)}>Remove</button></div></div>
+                <div className="shop-cart-item__info"><span className="shop-product-category">{currentProduct.category}</span><h2><a href={`/product/${currentProduct.id}`}>{currentProduct.name}</a></h2>{currentProduct.selectedKitOption && <p className="shop-cart-item__kit">{currentProduct.selectedKitOption.name}</p>}<p><b className={`shop-stock shop-stock--inline${optionUnavailable || stockLimit === 0 ? " is-unavailable" : ""}`}><i /> {optionUnavailable || stockLimit === 0 ? "Out of stock or unavailable" : stockLimit !== null && stockLimit <= 5 ? `Only ${stockLimit} left` : "In stock"}</b></p>{optionUnavailable && <p className="shop-cart-item__error" role="alert">This kit option is no longer available. Remove it or choose another option.</p>}<div className="shop-cart-item__actions"><div className="shop-quantity"><button type="button" aria-label={`Decrease ${currentProduct.name} quantity`} disabled={quantity <= 1} onClick={() => setQuantity(currentProduct.id, quantity - 1, currentProduct, kitOptionId)}>−</button><span>{quantity}</span><button type="button" aria-label={`Increase ${currentProduct.name} quantity`} disabled={catalogLoading || optionUnavailable || (stockLimit !== null && quantity >= stockLimit)} onClick={() => setQuantity(currentProduct.id, quantity + 1, currentProduct, kitOptionId)}>+</button></div><button className="shop-inline-action" type="button" onClick={() => moveToWishlist(currentProduct)}>{saved ? "♡ Saved for later" : "♡ Save for later"}</button><button className="shop-inline-action shop-inline-action--muted" type="button" onClick={() => removeFromCart(currentProduct.id, kitOptionId)}>Remove</button></div></div>
                 <strong className="shop-cart-item__price">{money(currentProduct.price * quantity)}</strong>
               </article>;
             })}
             <a href="/landing-page-two" className="shop-continue">← Continue shopping</a>
           </section>
-          <aside className="shop-summary"><h2>Order summary</h2><div className="shop-summary__line"><span>Subtotal</span><strong>{money(subtotal)}</strong></div><form className="shop-coupon" onSubmit={applyCoupon}><label htmlFor="coupon">Have a coupon?</label><div><input id="coupon" value={couponInput} onChange={(event) => setCouponInput(event.target.value)} placeholder="Enter code" /><button type="submit">Apply</button></div>{couponMessage && <small className={couponApplied ? "success" : "error"}>{couponMessage}</small>}</form><div className="shop-summary__line"><span>Discount</span><strong className="shop-savings">−{money(discount)}</strong></div><div className="shop-summary__line"><span>Shipping</span><strong>{shipping === 0 ? "Free" : money(shipping)}</strong></div>{shipping > 0 && <p className="shop-shipping-note">Free shipping on orders over ₹1,999</p>}<div className="shop-summary__total"><span>Total</span><strong>{money(total)}</strong></div><a className="shop-button shop-button--primary shop-checkout" href="/checkout">Proceed to Checkout <span>→</span></a><div className="shop-payment-note">🔒 Secure checkout · Taxes included</div></aside>
+          <aside className="shop-summary"><h2>Order summary</h2><div className="shop-summary__line"><span>Subtotal</span><strong>{money(subtotal)}</strong></div><form className="shop-coupon" onSubmit={applyCoupon}><label htmlFor="coupon">Have a coupon?</label><div><input id="coupon" value={couponInput} onChange={(event) => setCouponInput(event.target.value)} placeholder="Enter code" /><button type="submit">Apply</button></div>{couponMessage && <small className={couponApplied ? "success" : "error"}>{couponMessage}</small>}</form><div className="shop-summary__line"><span>Discount</span><strong className="shop-savings">−{money(discount)}</strong></div><div className="shop-summary__line"><span>Shipping</span><strong>{shipping === 0 ? "Free" : money(shipping)}</strong></div>{shipping > 0 && <p className="shop-shipping-note">Free shipping on orders over ₹1,999</p>}<div className="shop-summary__total"><span>Total</span><strong>{money(total)}</strong></div>{unavailableInCart && <p className="shop-cart-item__error" role="alert">One or more selected kit options are unavailable. Remove them or select another option before checkout.</p>}<a className={`shop-button shop-button--primary shop-checkout${unavailableInCart ? " is-disabled" : ""}`} aria-disabled={unavailableInCart} href={unavailableInCart ? undefined : "/checkout"}>Proceed to Checkout <span>→</span></a><div className="shop-payment-note">🔒 Secure checkout · Taxes included</div></aside>
         </div>
       )}
       {wishlist.length > 0 && <section className="shop-cart-saved"><h2>Saved for later <span>{wishlist.length}</span></h2><div className="shop-product-grid shop-product-grid--four">{wishlist.slice(0, 4).map((product) => <div key={product.id}><ProductCard product={product} /><button className="shop-button shop-button--small shop-saved-add" onClick={() => moveToCart(product)}>Move to cart</button></div>)}</div></section>}
@@ -357,7 +396,7 @@ function CategoryPage({ slug }) {
   const subcategoryScope = parentSubcategory || category;
   const nestedSubcategories = !parentSubcategory ? activeSubcategory?.subcategories || [] : [];
   const productGrid = (
-    <div className="shop-product-grid">
+    <div className={`shop-product-grid${category.slug === "ready-made-projects" ? " shop-product-grid--projects" : ""}`}>
       {filtered.slice(0, visibleCount).map((product) => (
         <ProductCard key={product.id} product={product} categoryListing />
       ))}
@@ -557,6 +596,7 @@ function ProductPage({ slug }) {
   const [zoomOpen, setZoomOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("description");
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
+  const [selectedKitOptionId, setSelectedKitOptionId] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [compareSelected, setCompareSelected] = useState(false);
   const [pincode, setPincode] = useState("");
@@ -568,25 +608,44 @@ function ProductPage({ slug }) {
   const galleryColumnRef = useRef(null);
   const touchStartX = useRef(null);
   const viewRequestStarted = useRef("");
-  const cartQuantity = getCartQuantity(product?.id || "");
-  const stockLimit = getProductStockLimit(product);
+  const projectKitOptions = product?.type === "project" ? getProjectKitOptions(product) : [];
+  const selectedKitOption = projectKitOptions.find((option) => String(option.id || option._id || "standard") === selectedKitOptionId)
+    || projectKitOptions.find((option) => option.isDefault && option.enabled)
+    || projectKitOptions.find((option) => option.enabled)
+    || projectKitOptions[0]
+    || null;
+  const selectedKitProduct = selectedKitOption ? {
+    ...product,
+    price: selectedKitOption.price,
+    oldPrice: selectedKitOption.mrp ?? undefined,
+    mrp: selectedKitOption.mrp ?? undefined,
+    stock: selectedKitOption.stock ?? null,
+    inStock: selectedKitOption.enabled !== false && (selectedKitOption.stock === null || selectedKitOption.stock > 0),
+    sku: selectedKitOption.sku || "",
+    included: selectedKitOption.includes || [],
+    selectedKitOption: { ...selectedKitOption, id: String(selectedKitOption.id || selectedKitOption._id || "standard") },
+  } : product;
+  const selectedKitId = selectedKitProduct?.selectedKitOption?.id || "";
+  const cartQuantity = getCartQuantity(product?.id || "", selectedKitId);
+  const stockLimit = getProductStockLimit(selectedKitProduct);
   const gallery = product
     ? [...new Set([product.image, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean))]
     : [];
-  const inventory = Number.isFinite(product?.stock) ? product.stock : product?.inventory;
+  const inventory = Number.isFinite(selectedKitProduct?.stock) ? selectedKitProduct.stock : selectedKitProduct?.inventory;
   const hasStockData = Boolean(product && (
-    Number.isFinite(product.stock)
-    || Number.isFinite(product.inventory)
-    || typeof product.available === "boolean"
-    || typeof product.inStock === "boolean"
-    || typeof product.availability === "string"
+    Number.isFinite(selectedKitProduct.stock)
+    || Number.isFinite(selectedKitProduct.inventory)
+    || typeof selectedKitProduct.available === "boolean"
+    || typeof selectedKitProduct.inStock === "boolean"
+    || typeof selectedKitProduct.availability === "string"
   ));
   const baseUnavailable = product && (
-    product.available === false
-    || product.inStock === false
+    selectedKitProduct.available === false
+    || selectedKitProduct.inStock === false
     || stockLimit === 0
     || inventory === 0
-    || product.availability === "out_of_stock"
+    || selectedKitProduct.availability === "out_of_stock"
+    || Boolean(selectedKitOption && selectedKitOption.enabled === false)
   );
   const variants = Array.isArray(product?.variants) && product.variants.length > 0
     ? product.variants
@@ -598,6 +657,12 @@ function ProductPage({ slug }) {
     || Number(selectedVariant.stock) === 0
   );
   const unavailable = Boolean(baseUnavailable || selectedVariantUnavailable);
+
+  useEffect(() => {
+    if (product?.type !== "project") return;
+    const defaultOption = getDefaultProjectKitOption(product);
+    setSelectedKitOptionId(String(defaultOption?.id || defaultOption?._id || "standard"));
+  }, [product?.id]);
 
   useEffect(() => {
     if (!product) return;
@@ -665,7 +730,7 @@ function ProductPage({ slug }) {
   if (!product) return <div className="shop-container shop-product-not-found"><Breadcrumbs items={[{ label: "Shop", href: "/landing-page-two" }, { label: "Product" }]} /><EmptyState icon="⌕" title="That product isn’t here" text="Explore the shop to find something for your next project." action="Explore products" href="/landing-page-two" /></div>;
 
   const saved = wishlist.some((item) => item.id === product.id);
-  const savings = product.oldPrice ? product.oldPrice - product.price : null;
+  const savings = selectedKitProduct.oldPrice ? selectedKitProduct.oldPrice - selectedKitProduct.price : null;
   const rating = Math.max(0, Math.min(5, Number(product.rating) || 0));
   const ratingStars = Math.max(0, Math.min(5, Math.round(rating)));
   const reviewCount = Number(product.reviews) || 0;
@@ -738,7 +803,7 @@ function ProductPage({ slug }) {
     }
   };
   const buyNow = () => {
-    addToCart(product, quantity);
+    addToCart(selectedKitProduct, quantity);
     window.setTimeout(() => router.push("/cart"), 50);
   };
   const increasePurchaseQuantity = () => {
@@ -853,15 +918,41 @@ function ProductPage({ slug }) {
             </div>
             <h1>{product.name}</h1>
             {product.type !== "project" && <div className="shop-product-counts"><small>{views.toLocaleString("en-IN")} views</small>{cartQuantity > 0 && <small>In cart: {cartQuantity}</small>}</div>}
-            <div className="shop-product-rating"><span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span><strong>{rating ? rating.toFixed(1) : "—"}</strong><a href="#product-information-panel" onClick={() => setActiveTab("reviews")}>{reviewCount} reviews</a><small>SKU: {product.sku || "Not listed"}</small></div>
+            <div className="shop-product-rating"><span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span><strong>{rating ? rating.toFixed(1) : "—"}</strong><a href="#product-information-panel" onClick={() => setActiveTab("reviews")}>{reviewCount} reviews</a><small>SKU: {selectedKitProduct.sku || "Not listed"}</small></div>
             <div className="shop-product-price-card">
               <div className="shop-product-price-card__main">
-                <strong>{money(product.price)}</strong>
-                {product.oldPrice && <del>{money(product.oldPrice)}</del>}
+                <strong>{money(selectedKitProduct.price)}</strong>
+                {selectedKitProduct.oldPrice && <del>{money(selectedKitProduct.oldPrice)}</del>}
                 {savings > 0 && <span>Save {money(savings)}</span>}
               </div>
               <small>Inclusive of all taxes</small>
             </div>
+            {product.type === "project" && <section className="shop-kit-options" aria-labelledby="shop-kit-options-heading">
+              <div className="shop-kit-options__heading"><h2 id="shop-kit-options-heading">Choose your kit</h2><small>Select one option</small></div>
+              <div className="shop-kit-options__cards">
+                {projectKitOptions.map((option, index) => {
+                  const optionId = String(option.id || option._id || "standard");
+                  const optionStock = option.stock ?? null;
+                  const outOfStock = optionStock === 0;
+                  const optionDisabled = option.enabled === false || outOfStock;
+                  const discount = option.mrp > option.price ? Math.round((1 - option.price / option.mrp) * 100) : null;
+                  const stockText = outOfStock ? "Out of stock"
+                    : option.enabled === false ? "Unavailable"
+                      : optionStock !== null && optionStock <= 5 ? `Only ${optionStock} left`
+                        : "In stock";
+                  return <label className={`shop-kit-option${selectedKitOption?.id === option.id || selectedKitId === optionId ? " is-selected" : ""}${optionDisabled ? " is-unavailable" : ""}`} key={optionId}>
+                    <input type="radio" name="project-kit-option" value={optionId} checked={selectedKitId === optionId} disabled={optionDisabled} onChange={() => { setSelectedKitOptionId(optionId); setQuantity(1); }} />
+                    <span className="shop-kit-option__content">
+                      <span className="shop-kit-option__top"><strong>{option.name || `Option ${index + 1}`}</strong>{option.recommended && <em>Recommended</em>}</span>
+                      <span className="shop-kit-option__price"><strong>{money(option.price)}</strong>{option.mrp > option.price && <del>{money(option.mrp)}</del>}{discount && <small>{discount}% off</small>}</span>
+                      {option.description && <span className="shop-kit-option__description">{option.description}</span>}
+                      <span className={`shop-kit-option__stock${outOfStock || option.enabled === false ? " is-unavailable" : ""}`}>{stockText}</span>
+                    </span>
+                  </label>;
+                })}
+              </div>
+              {selectedKitOption?.includes?.length > 0 && <div className="shop-kit-includes"><strong>Includes</strong><ul>{selectedKitOption.includes.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul></div>}
+            </section>}
           </section>
 
           {variants.length > 0 && <div className="shop-product-variant-block">
@@ -892,7 +983,7 @@ function ProductPage({ slug }) {
             <button className={`shop-product-outline-action${compareSelected ? " is-selected" : ""}`} type="button" aria-pressed={compareSelected} onClick={() => setCompareSelected((selected) => !selected)}>{compareSelected ? "✓ Compared" : "⇄ Compare"}</button>
           </div>
           <div className="shop-product-cta-row">
-            <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(product, quantity)}>Add to Cart</button>
+            <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(selectedKitProduct, quantity)}>Add to Cart</button>
             <button className="shop-product-buy-button" type="button" disabled={unavailable} onClick={buyNow}>Buy Now</button>
           </div>
 
@@ -929,7 +1020,7 @@ function ProductPage({ slug }) {
       </section>
 
       <div className="shop-product-mobile-actions">
-        <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(product, quantity)}>Add to Cart</button>
+        <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(selectedKitProduct, quantity)}>Add to Cart</button>
         <button className="shop-product-buy-button" type="button" disabled={unavailable} onClick={buyNow}>Buy Now</button>
       </div>
 

@@ -2,6 +2,7 @@ import { cache } from "react";
 import { connectToDatabase } from "./db.js";
 import Category from "../models/Category.js";
 import Product from "../models/Product.js";
+import { getDefaultProjectKitOption, getProjectFromPrice, getProjectKitOptions } from "./projectKitOptions.js";
 
 function categoryTree(categories, products) {
   const productIds = new Map();
@@ -46,6 +47,24 @@ export const getStorefrontCatalog = cache(async () => {
   const categoryNames = new Map(categories.map((category) => [String(category._id), category.name]));
   const products = documents.map((product) => {
     const image = product.images?.[0] || "";
+    const kitOptions = product.type === "project"
+      ? getProjectKitOptions(product).map((option) => ({
+          id: String(option._id || option.id || "standard"),
+          name: option.name,
+          description: option.description || "",
+          price: Number(option.price) || 0,
+          mrp: option.mrp ?? null,
+          stock: option.stock ?? null,
+          sku: option.sku || "",
+          includes: option.includes || [],
+          enabled: option.enabled !== false,
+          isDefault: Boolean(option.isDefault),
+          recommended: Boolean(option.recommended),
+        }))
+      : [];
+    const defaultKitOption = product.type === "project"
+      ? kitOptions.find((option) => option.isDefault && option.enabled) || kitOptions.find((option) => option.enabled) || kitOptions[0]
+      : null;
     return {
       id: product.slug,
       slug: product.slug,
@@ -57,15 +76,16 @@ export const getStorefrontCatalog = cache(async () => {
       image,
       images: product.images || [],
       sku: product.sku || "",
-      price: product.price,
-      oldPrice: product.mrp || undefined,
-      mrp: product.mrp || undefined,
-      stock: product.stock,
-      inStock: product.stock > 0,
+      price: product.type === "project" ? getProjectFromPrice(product) : product.price,
+      oldPrice: product.type === "project" ? undefined : product.mrp || undefined,
+      mrp: product.type === "project" ? undefined : product.mrp || undefined,
+      stock: product.type === "project" ? defaultKitOption?.stock ?? null : product.stock,
+      inStock: product.type === "project" ? Boolean(defaultKitOption?.enabled && (defaultKitOption.stock === null || defaultKitOption.stock > 0)) : product.stock > 0,
       brand: product.brand || "",
       type: product.type,
       level: product.level || "Beginner",
       included: product.included || [],
+      kitOptions,
       featured: Boolean(product.featured),
       status: product.status,
       rating: String(product.rating || 0),

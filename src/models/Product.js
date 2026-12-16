@@ -1,5 +1,18 @@
 import mongoose from "mongoose";
 
+const kitOptionSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  description: { type: String, default: "", trim: true, maxlength: 300 },
+  price: { type: Number, required: true, min: 0 },
+  mrp: { type: Number, default: null, min: 0 },
+  stock: { type: Number, default: null, min: 0 },
+  sku: { type: String, trim: true, default: "", maxlength: 100 },
+  includes: { type: [String], default: [] },
+  enabled: { type: Boolean, default: true },
+  isDefault: { type: Boolean, default: false },
+  recommended: { type: Boolean, default: false },
+}, { _id: true });
+
 const productSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -15,6 +28,7 @@ const productSchema = new mongoose.Schema({
   type: { type: String, enum: ["product", "project"], default: "product" },
   level: { type: String, default: "" },
   included: { type: [String], default: [] },
+  kitOptions: { type: [kitOptionSchema], default: [] },
   featured: { type: Boolean, default: false },
   status: { type: String, enum: ["draft", "published"], default: "draft" },
   rating: { type: Number, default: 0, min: 0, max: 5 },

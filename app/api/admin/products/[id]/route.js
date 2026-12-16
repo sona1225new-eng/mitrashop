@@ -8,6 +8,7 @@ import Product from "../../../../../src/models/Product.js";
 import ProductSlugRedirect from "../../../../../src/models/ProductSlugRedirect.js";
 import Category from "../../../../../src/models/Category.js";
 import mongoose from "mongoose";
+import { syncLegacyProjectFields } from "../../../../../src/lib/projectKitOptions.js";
 
 export async function PATCH(request, context) {
   const authError = await requireAdminApi();
@@ -25,7 +26,7 @@ export async function PATCH(request, context) {
     if (!(await Category.exists({ _id: parsed.data.category }))) {
       return Response.json({ error: "Select an existing category." }, { status: 400 });
     }
-    const data = { ...parsed.data };
+    const data = syncLegacyProjectFields({ ...parsed.data });
     if (data.type === "project") {
       data.slug = await getAvailableProjectSlug(data.slug, existing._id);
     } else if (await ProductSlugRedirect.exists({ oldSlug: data.slug, productId: { $ne: existing._id } })) {

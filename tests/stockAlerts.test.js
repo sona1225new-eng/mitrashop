@@ -44,3 +44,10 @@ test("alerts when a low-stock product becomes out of stock, and ignores project 
   );
   assert.equal(getLowStockAlertTransition(product({ type: "project" }), 6), null);
 });
+
+test("kit option alerts identify both the project and selected option", () => {
+  assert.deepEqual(
+    getLowStockAlertTransition(product({ type: "project", name: "Smart home", stock: 6, kitOptionName: "Basic kit" }), 1),
+    { name: "Smart home", slug: "sensor", stock: 5, lowStockThreshold: 5, kitOptionName: "Basic kit", type: "project" },
+  );
+});

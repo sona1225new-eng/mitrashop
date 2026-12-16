@@ -9,6 +9,8 @@ import { getLowStockAlertTransition } from "../../../src/lib/stockAlerts.js";
 import Customer from "../../../src/models/Customer.js";
 import Order from "../../../src/models/Order.js";
 import Product from "../../../src/models/Product.js";
+import { getDefaultProjectKitOption, getProjectKitOptions } from "../../../src/lib/projectKitOptions.js";
+import { revalidateStorefront } from "../../../src/lib/revalidateStorefront.js";
 
 const checkoutSchema = z.object({
   customer: z.object({
@@ -30,6 +32,7 @@ const checkoutSchema = z.object({
   }),
   items: z.array(z.object({
     id: z.string().trim().min(1).max(180),
+    kitOptionId: z.string().trim().max(64).optional().default(""),
     quantity: z.coerce.number().int().min(1).max(100),
   })).min(1).max(50),
   payment: z.object({
@@ -77,33 +80,85 @@ export async function POST(request) {
         const items = input.items.map((item) => {
           const product = productBySlug.get(item.id);
           if (!product) throw new Error(`Product "${item.id}" is not available for purchase.`);
-          if (product.stock < item.quantity) throw new Error(`${product.name} does not have enough stock.`);
+          let selectedOption = null;
+          let kitOptionId = "";
+          let price = product.price;
+          let itemStock = product.stock;
+          if (product.type === "project") {
+            const options = getProjectKitOptions(product);
+            selectedOption = item.kitOptionId
+              ? options.find((option) => String(option._id || option.id || "standard") === item.kitOptionId)
+              : getDefaultProjectKitOption(product);
+            if (!selectedOption) throw new Error(`Kit option for ${product.name} is no longer available.`);
+            kitOptionId = String(selectedOption._id || selectedOption.id || "standard");
+            if (selectedOption.enabled === false) throw new Error(`Kit option "${selectedOption.name}" for ${product.name} is disabled.`);
+            price = Number(selectedOption.price);
+            itemStock = selectedOption.stock ?? (product.kitOptions?.length ? null : product.stock);
+            if (itemStock !== null && itemStock < item.quantity) {
+              throw new Error(`Kit option "${selectedOption.name}" for ${product.name} does not have enough stock.`);
+            }
+          } else if (product.stock < item.quantity) {
+            throw new Error(`${product.name} does not have enough stock.`);
+          }
           return {
             product: product._id,
             id: product.slug,
             name: product.name,
+            kitOptionId,
+            kitOptionName: selectedOption?.name || "",
+            kitOptionPrice: selectedOption ? price : null,
+            includes: selectedOption?.includes || [],
             category: product.category?.name || "",
             image: product.images?.[0] || "",
-            price: product.price,
+            price,
             quantity: item.quantity,
-            total: product.price * item.quantity,
+            total: price * item.quantity,
           };
         });
-        const requestedBySlug = new Map();
+        const requestedByOption = new Map();
         for (const item of items) {
-          requestedBySlug.set(item.id, (requestedBySlug.get(item.id) || 0) + item.quantity);
+          const key = `${item.id}::${item.kitOptionId}`;
+          requestedByOption.set(key, (requestedByOption.get(key) || 0) + item.quantity);
         }
-        for (const [slug, quantity] of requestedBySlug) {
+        for (const [key, quantity] of requestedByOption) {
+          const [slug, kitOptionId] = key.split("::");
           const product = productBySlug.get(slug);
-          const stockUpdate = await Product.updateOne(
-            { _id: product._id, stock: { $gte: quantity } },
-            { $inc: { stock: -quantity } },
-            { session },
-          );
-          if (!stockUpdate.modifiedCount) throw new Error(`${product.name} does not have enough stock.`);
-
-          const alert = getLowStockAlertTransition(product, quantity);
-          if (alert) lowStockTransitions.push(alert);
+          const orderLine = items.find((item) => item.id === slug && item.kitOptionId === kitOptionId);
+          if (product.type === "project" && product.kitOptions?.length) {
+            const option = product.kitOptions.find((entry) => String(entry._id) === kitOptionId);
+            if (!option) throw new Error(`Kit option for ${product.name} is no longer available.`);
+            if (option.stock === null || option.stock === undefined) continue;
+            const stockUpdate = await Product.updateOne(
+              { _id: product._id, kitOptions: { $elemMatch: { _id: option._id, enabled: true, stock: { $gte: quantity } } } },
+              { $inc: { "kitOptions.$.stock": -quantity } },
+              { session },
+            );
+            if (!stockUpdate.modifiedCount) throw new Error(`Kit option "${option.name}" for ${product.name} does not have enough stock or is disabled.`);
+            const alert = getLowStockAlertTransition({
+              ...product,
+              stock: option.stock,
+              type: "project",
+              kitOptionName: option.name,
+            }, quantity);
+            if (alert) lowStockTransitions.push(alert);
+          } else {
+            const stockUpdate = await Product.updateOne(
+              { _id: product._id, stock: { $gte: quantity } },
+              { $inc: { stock: -quantity } },
+              { session },
+            );
+            if (!stockUpdate.modifiedCount) {
+              const label = orderLine?.kitOptionName ? `Kit option "${orderLine.kitOptionName}" for ${product.name}` : product.name;
+              throw new Error(`${label} does not have enough stock.`);
+            }
+            const alert = getLowStockAlertTransition({
+              ...product,
+              stock: product.stock,
+              type: product.type,
+              ...(product.type === "project" ? { kitOptionName: orderLine?.kitOptionName || "Standard" } : {}),
+            }, quantity);
+            if (alert) lowStockTransitions.push(alert);
+          }
         }
         const subtotal = items.reduce((sum, item) => sum + item.total, 0);
         const couponCode = input.couponCode.toUpperCase();
@@ -139,6 +194,7 @@ export async function POST(request) {
     } finally {
       await session.endSession();
     }
+    revalidateStorefront();
     await notifyOrderPlaced(order);
     try {
       await Promise.all(lowStockTransitions.map((product) => notifyAdminLowStock(product)));
@@ -147,7 +203,7 @@ export async function POST(request) {
     }
     return Response.json({ order }, { status: 201 });
   } catch (error) {
-    if (error.message.startsWith("Product ") || error.message.includes("does not have enough stock")) {
+    if (error.message.startsWith("Product ") || error.message.includes("does not have enough stock") || error.message.startsWith("Kit option")) {
       return Response.json({ error: error.message }, { status: 409 });
     }
     console.error("Order creation failed:", error);

@@ -1,5 +1,5 @@
 export function getLowStockAlertTransition(product, quantity) {
-  if (product.type === "project") return null;
+  if (product.type === "project" && !product.kitOptionName) return null;
 
   const threshold = Number.isFinite(product.lowStockThreshold) ? product.lowStockThreshold : 5;
   const nextStock = product.stock - quantity;
@@ -12,5 +12,6 @@ export function getLowStockAlertTransition(product, quantity) {
     slug: product.slug,
     stock: nextStock,
     lowStockThreshold: threshold,
+    ...(product.kitOptionName ? { kitOptionName: product.kitOptionName, type: product.type || "project" } : {}),
   };
 }

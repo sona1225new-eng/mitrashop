@@ -66,7 +66,7 @@ export function welcomeEmail(customer) {
 
 export function orderPlacedEmail(order) {
   const itemsRows = (order.items || [])
-    .map((item) => `<tr><td style="padding:6px 0;border-bottom:1px solid #f0ecf7;">${esc(item.name)} × ${item.quantity}</td><td align="right" style="padding:6px 0;border-bottom:1px solid #f0ecf7;font-weight:700;">${money(item.total)}</td></tr>`)
+    .map((item) => `<tr><td style="padding:6px 0;border-bottom:1px solid #f0ecf7;">${esc(item.name)}${item.kitOptionName ? `<small style="display:block;color:#7a708c;">${esc(item.kitOptionName)}</small>` : ""} × ${item.quantity}</td><td align="right" style="padding:6px 0;border-bottom:1px solid #f0ecf7;font-weight:700;">${money(item.total)}</td></tr>`)
     .join("");
   return {
     subject: `Order #${order.orderId} confirmed — Mitra Shop`,
@@ -156,6 +156,7 @@ export function passwordResetEmail(customer, resetCode) {
 }
 
 export function adminNewOrderEmail(order) {
+  const items = (order.items || []).map((item) => `${item.name}${item.kitOptionName ? ` — ${item.kitOptionName}` : ""} × ${item.quantity}`).join(", ");
   return {
     subject: `[Admin] New order #${order.orderId} (${money(order.total)})`,
     html: renderEmailLayout({
@@ -164,7 +165,7 @@ export function adminNewOrderEmail(order) {
       bodyHtml: `
         <p style="margin:0 0 8px;"><strong>Customer:</strong> ${esc(order.customer?.fullName)} (${esc(order.customer?.email)}, ${esc(order.customer?.mobile)})</p>
         <p style="margin:0 0 8px;"><strong>Payment:</strong> ${esc(order.payment?.label || order.payment?.method)}</p>
-        <p style="margin:0;"><strong>Items:</strong> ${(order.items || []).length} line item(s)</p>
+        <p style="margin:0;"><strong>Items:</strong> ${esc(items)}</p>
       `,
       ctaLabel: "Open Admin Orders",
       ctaHref: `${siteUrl()}/admin/orders`,
@@ -194,15 +195,20 @@ export function adminLowStockAlertEmail(product) {
   return {
     subject: "[Admin] Inventory low-stock alert",
     html: renderEmailLayout({
-      title: isOutOfStock ? "Product Out of Stock" : "Low Stock Alert",
-      subtitle: product.name,
+      title: product.kitOptionName
+        ? isOutOfStock ? "Kit Option Out of Stock" : "Kit Option Low Stock"
+        : isOutOfStock ? "Product Out of Stock" : "Low Stock Alert",
+      subtitle: product.kitOptionName ? `${product.name} — ${product.kitOptionName}` : product.name,
       bodyHtml: `
         <p style="margin:0 0 8px;"><strong>Product:</strong> ${esc(product.name)}</p>
+        ${product.kitOptionName ? `<p style="margin:0 0 8px;"><strong>Kit option:</strong> ${esc(product.kitOptionName)}</p>` : ""}
         <p style="margin:0 0 8px;"><strong>Stock remaining:</strong> ${product.stock}</p>
         <p style="margin:0;"><strong>Low-stock threshold:</strong> ${product.lowStockThreshold}</p>
       `,
       ctaLabel: "Update Inventory",
-      ctaHref: `${siteUrl()}/admin/inventory?stock=${isOutOfStock ? "out" : "low"}`,
+      ctaHref: product.kitOptionName
+        ? `${siteUrl()}/admin/projects`
+        : `${siteUrl()}/admin/inventory?stock=${isOutOfStock ? "out" : "low"}`,
     }),
   };
 }
@@ -211,7 +217,7 @@ export function adminLowStockSummaryEmail(products) {
   const rows = products
     .map((p) => {
       const threshold = Number.isFinite(p.lowStockThreshold) ? p.lowStockThreshold : 5;
-      return `<tr><td style="padding:6px 0;border-bottom:1px solid #f0ecf7;">${esc(p.name)}<small style="display:block;color:#7a708c;">Threshold: ${threshold}</small></td><td align="right" style="padding:6px 0;border-bottom:1px solid #f0ecf7;font-weight:700;color:#b91c1c;">${p.stock} left</td></tr>`;
+      return `<tr><td style="padding:6px 0;border-bottom:1px solid #f0ecf7;">${esc(p.name)}${p.kitOptionName ? `<small style="display:block;color:#6526c7;">${esc(p.kitOptionName)}</small>` : ""}<small style="display:block;color:#7a708c;">Threshold: ${threshold}</small></td><td align="right" style="padding:6px 0;border-bottom:1px solid #f0ecf7;font-weight:700;color:#b91c1c;">${p.stock} left</td></tr>`;
     })
     .join("");
   return {

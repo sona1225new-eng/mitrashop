@@ -4,6 +4,30 @@ import { SEO_PAGE_PATHS } from "./seoDefaults.js";
 const optionalText = z.string().trim().optional().default("");
 const imageList = z.array(z.string().trim().min(1).max(2048)).max(12).default([]);
 const includedList = z.array(z.string().trim().min(1).max(120)).max(30).default([]);
+const kitOptionSchema = z.object({
+  _id: z.string().optional(),
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(300).optional().default(""),
+  price: z.coerce.number().finite().min(0),
+  mrp: z.preprocess(
+    (value) => value === "" || value === undefined ? null : Number(value),
+    z.number().finite().min(0).nullable(),
+  ).default(null),
+  stock: z.preprocess(
+    (value) => value === "" || value === undefined || value === null || String(value).trim().toLowerCase() === "unlimited"
+      ? null
+      : Number(value),
+    z.number().finite().int().min(0).max(1000000).nullable(),
+  ),
+  sku: z.string().trim().max(100).optional().default(""),
+  includes: includedList,
+  enabled: z.boolean().default(true),
+  isDefault: z.boolean().default(false),
+  recommended: z.boolean().default(false),
+}).refine((value) => value.mrp === null || value.mrp >= value.price, {
+  message: "Kit option MRP must be equal to or higher than its price.",
+  path: ["mrp"],
+});
 
 export const adminLoginSchema = z.object({
   email: z.string().trim().email().max(254),
@@ -29,14 +53,36 @@ export const productSchema = z.object({
   type: z.enum(["product", "project"]),
   level: optionalText,
   included: includedList,
+  kitOptions: z.array(kitOptionSchema).max(6).optional().default([]),
   featured: z.boolean().default(false),
   status: z.enum(["draft", "published"]),
   rating: z.coerce.number().min(0).max(5).default(0),
   reviews: z.coerce.number().int().min(0).default(0),
   badge: optionalText,
-}).refine((value) => value.mrp === null || value.mrp >= value.price, {
-  message: "MRP must be equal to or higher than price.",
-  path: ["mrp"],
+}).superRefine((value, context) => {
+  if (value.mrp !== null && value.mrp < value.price) {
+    context.addIssue({ code: "custom", path: ["mrp"], message: "MRP must be equal to or higher than price." });
+  }
+  if (value.type !== "project") return;
+  if (value.kitOptions.length < 1) {
+    context.addIssue({ code: "custom", path: ["kitOptions"], message: "Add at least one kit option." });
+    return;
+  }
+  if (!value.kitOptions.some((option) => option.enabled)) {
+    context.addIssue({ code: "custom", path: ["kitOptions"], message: "At least one kit option must be enabled." });
+  }
+  if (!value.kitOptions.some((option) => option.isDefault)) {
+    context.addIssue({ code: "custom", path: ["kitOptions"], message: "Choose a default kit option." });
+  }
+  if (value.kitOptions.filter((option) => option.isDefault).length > 1) {
+    context.addIssue({ code: "custom", path: ["kitOptions"], message: "Only one kit option can be default." });
+  }
+  if (value.kitOptions.some((option) => option.isDefault && !option.enabled)) {
+    context.addIssue({ code: "custom", path: ["kitOptions"], message: "The default kit option must be enabled." });
+  }
+  if (value.kitOptions.filter((option) => option.recommended).length > 1) {
+    context.addIssue({ code: "custom", path: ["kitOptions"], message: "Only one kit option can be recommended." });
+  }
 });
 
 export const bulkImportRowSchema = z.object({

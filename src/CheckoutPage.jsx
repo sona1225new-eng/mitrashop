@@ -6,6 +6,8 @@ import { Header, Footer } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { useAuth } from "./AuthStore.jsx";
 import { productImageUrl } from "./StorefrontData.jsx";
+import { useStorefrontData } from "./StorefrontData.jsx";
+import { getDefaultProjectKitOption, getProjectKitOptions } from "./lib/projectKitOptions.js";
 import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 
 const imageUrl = (image, width = 400) => productImageUrl(image, width, 82);
@@ -41,9 +43,57 @@ const cleanMobile = (value) => String(value || "").replace(/\D/g, "").slice(-10)
 export default function CheckoutPage() {
   const router = useRouter();
   const { cart, clearCart } = useShopStore();
+  const { products: catalogProducts, loading: catalogLoading, isFallback } = useStorefrontData();
   const { user, hydrated, isAuthenticated, addresses: authAddresses, addAddress } = useAuth();
 
   const savedAddresses = isAuthenticated ? authAddresses : [];
+  const catalogById = useMemo(() => new Map(catalogProducts.map((product) => [product.id, product])), [catalogProducts]);
+  const checkoutItems = useMemo(() => cart.map(({ product, quantity }) => {
+    if (catalogLoading || isFallback) return { product, quantity };
+    const currentProduct = catalogById.get(product.id);
+    if (!currentProduct) return { product, quantity };
+    if (!product.selectedKitOption) {
+      if (currentProduct.type !== "project") return { product: { ...product, ...currentProduct }, quantity };
+      const option = getDefaultProjectKitOption(currentProduct);
+      if (!option) return { product: { ...product, ...currentProduct, selectedKitOption: { enabled: false, stock: 0 } }, quantity };
+      return {
+        product: {
+          ...product,
+          ...currentProduct,
+          price: option.price,
+          oldPrice: option.mrp ?? undefined,
+          stock: option.stock ?? null,
+          selectedKitOption: { ...option, id: String(option.id || option._id || "standard") },
+        },
+        quantity,
+      };
+    }
+    const option = getProjectKitOptions(currentProduct).find((entry) => String(entry.id || entry._id || "standard") === String(product.selectedKitOption.id));
+    if (!option) return {
+      product: { ...product, selectedKitOption: { ...product.selectedKitOption, enabled: false, stock: 0 } },
+      quantity,
+    };
+    return {
+      product: {
+        ...product,
+        ...currentProduct,
+        price: option.price,
+        oldPrice: option.mrp ?? undefined,
+        stock: option.stock ?? null,
+        inStock: option.enabled !== false && (option.stock === null || option.stock > 0),
+        selectedKitOption: { ...option, id: String(option.id || option._id || "standard") },
+      },
+      quantity,
+    };
+  }), [cart, catalogById, catalogLoading, isFallback]);
+  const unavailableKitItems = catalogLoading || isFallback ? [] : checkoutItems.filter(({ product, quantity }) => {
+    const option = product.selectedKitOption;
+    return option && (
+      option.enabled === false
+      || option.stock === 0
+      || (Number.isFinite(option.stock) && option.stock < quantity)
+    );
+  });
 
   // Form State
   const [selectedAddressId, setSelectedAddressId] = useState("new");
@@ -153,13 +203,13 @@ export default function CheckoutPage() {
 
   // Calculations
   const subtotal = useMemo(
-    () => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
-    [cart]
+    () => checkoutItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
+    [checkoutItems]
   );
 
   const totalItems = useMemo(
-    () => cart.reduce((s, i) => s + i.quantity, 0),
-    [cart]
+    () => checkoutItems.reduce((s, i) => s + i.quantity, 0),
+    [checkoutItems]
   );
 
   const discount = useMemo(() => {
@@ -243,6 +293,10 @@ export default function CheckoutPage() {
       alert("Your cart is empty. Please add products before checking out.");
       return;
     }
+    if (unavailableKitItems.length > 0) {
+      setSubmissionError("A selected kit option is out of stock or unavailable. Return to your cart and remove it before placing the order.");
+      return;
+    }
 
     const errs = validateForm();
     if (Object.keys(errs).length > 0) {
@@ -301,7 +355,11 @@ export default function CheckoutPage() {
             mobile: cleanMobile(mobile),
           },
           deliveryAddress: newAddressObj,
-          items: cart.map(({ product, quantity }) => ({ id: product.id, quantity })),
+          items: checkoutItems.map(({ product, quantity }) => ({
+            id: product.id,
+            kitOptionId: product.selectedKitOption?.id || "",
+            quantity,
+          })),
           payment: {
             method: paymentMethod,
             label: paymentMethod === "cod"
@@ -399,11 +457,12 @@ export default function CheckoutPage() {
                   <div className="checkout-card">
                     <h3>Items in This Order ({completedOrder.items.reduce((s, i) => s + i.quantity, 0)})</h3>
                     <div className="checkout-confirmed-items">
-                      {completedOrder.items.map((item) => (
-                        <div className="checkout-confirmed-item" key={item.id}>
+                      {completedOrder.items.map((item, index) => (
+                        <div className="checkout-confirmed-item" key={`${item.id}-${item.kitOptionId || index}`}>
                           <img src={imageUrl(item.image, 160)} alt={item.name} />
                           <div className="checkout-confirmed-item__info">
                             <h4>{item.name}</h4>
+                            {item.kitOptionName && <span className="checkout-confirmed-item__kit">{item.kitOptionName}</span>}
                             <span className="checkout-confirmed-item__cat">{item.category}</span>
                             <div className="checkout-confirmed-item__qty">Qty: {item.quantity} × {money(item.price)}</div>
                           </div>
@@ -522,6 +581,7 @@ export default function CheckoutPage() {
 
           <form onSubmit={handlePlaceOrder} className="checkout-layout" noValidate>
             {submissionError && <p role="alert" className="checkout-field-error">{submissionError}</p>}
+            {unavailableKitItems.length > 0 && <p role="alert" className="checkout-field-error">A selected kit option is out of stock or unavailable. Return to your cart and remove it before placing the order.</p>}
             {/* Left Column: Form Fields & Payment */}
             <div className="checkout-main-col">
               {/* 1. Contact Information */}
@@ -1008,14 +1068,15 @@ export default function CheckoutPage() {
                 >
                   {/* Items List */}
                   <div className="checkout-items-list">
-                    {cart.map(({ product, quantity }) => (
-                      <div className="checkout-cart-item" key={product.id}>
+                    {checkoutItems.map(({ product, quantity }) => (
+                      <div className="checkout-cart-item" key={`${product.id}-${product.selectedKitOption?.id || "standard"}`}>
                         <div className="checkout-cart-item__thumb">
                           <img src={imageUrl(product.image, 160)} alt={product.name} />
                           <span className="checkout-cart-item__badge">{quantity}</span>
                         </div>
                         <div className="checkout-cart-item__details">
                           <h4>{product.name}</h4>
+                          {product.selectedKitOption && <span className="checkout-cart-item__kit">{product.selectedKitOption.name}</span>}
                           <span className="checkout-cart-item__cat">{product.category}</span>
                           <div className="checkout-cart-item__price">
                             {quantity} × {money(product.price)}
@@ -1097,7 +1158,7 @@ export default function CheckoutPage() {
                   {/* Submit Button (Desktop) */}
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || unavailableKitItems.length > 0}
                     className="shop-button shop-button--primary checkout-submit-btn"
                   >
                     {isSubmitting ? "Loading..." : `Place Order • ${money(grandTotal)}`}
@@ -1120,7 +1181,7 @@ export default function CheckoutPage() {
               </div>
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || unavailableKitItems.length > 0}
                 className="shop-button shop-button--primary checkout-mobile-sticky-bar__btn"
               >
                 {isSubmitting ? "Loading..." : "Place order"}
