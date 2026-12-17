@@ -9,20 +9,41 @@ import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "./lib/seoDefault
 import { slugifyProjectTitle } from "./lib/projectSlugs.js";
 import { getProjectFromPrice } from "./lib/projectKitOptions.js";
 import { MediaPage, MediaPickerModal, uploadFilesToMediaLibrary } from "./components/AdminMediaPicker.jsx";
+import BackupRestorePanel from "./components/BackupRestorePanel.jsx";
+import ClearDataPanel from "./components/ClearDataPanel.jsx";
+import HelpGuidePage from "./components/HelpGuidePage.jsx";
+import { GETTING_STARTED_STEPS } from "./lib/adminHelpGuide.js";
 
-const navigation = [
-  ["dashboard", "Overview", "overview", "/admin"],
-  ["products", "Products", "products", "/admin/products"],
-  ["inventory", "Inventory", "inventory", "/admin/inventory"],
-  ["projects", "Ready-made projects", "projects", "/admin/projects"],
-  ["categories", "Categories", "categories", "/admin/categories"],
-  ["articles", "Blogs & tutorials", "articles", "/admin/articles"],
-  ["media", "Media", "image", "/admin/media"],
-  ["orders", "Orders", "orders", "/admin/orders"],
-  ["customers", "Customers", "customers", "/admin/customers"],
-  ["analytics", "Analytics", "analytics", "/admin/analytics"],
-  ["settings", "Settings", "settings", "/admin/settings"],
+const navigationGroups = [
+  {
+    label: "WORKSPACE",
+    items: [
+      ["dashboard", "Overview", "overview", "/admin"],
+      ["products", "Products", "products", "/admin/products"],
+      ["inventory", "Inventory", "inventory", "/admin/inventory"],
+      ["projects", "Ready-made projects", "projects", "/admin/projects"],
+      ["categories", "Categories", "categories", "/admin/categories"],
+      ["articles", "Blogs & tutorials", "articles", "/admin/articles"],
+      ["media", "Media", "image", "/admin/media"],
+    ],
+  },
+  {
+    label: "SALES",
+    items: [
+      ["orders", "Orders", "orders", "/admin/orders"],
+      ["customers", "Customers", "customers", "/admin/customers"],
+      ["analytics", "Analytics", "analytics", "/admin/analytics"],
+    ],
+  },
+  {
+    label: "SYSTEM",
+    items: [
+      ["settings", "Settings", "settings", "/admin/settings"],
+      ["help", "Help", "help", "/admin/help"],
+    ],
+  },
 ];
+const navigation = navigationGroups.flatMap((group) => group.items);
 const lineIconArtwork = {
   overview: <><rect x="3.5" y="3.5" width="7" height="7" rx="1" /><rect x="13.5" y="3.5" width="7" height="7" rx="1" /><rect x="3.5" y="13.5" width="7" height="7" rx="1" /><rect x="13.5" y="13.5" width="7" height="7" rx="1" /></>,
   products: <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12v8.5" /></>,
@@ -52,6 +73,7 @@ const lineIconArtwork = {
   table: <><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M3 9.5h18M3 14.5h18M9 4v16M15 4v16" /></>,
   code: <><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></>,
   divider: <><path d="M4 8h16M4 16h16" /><path d="M8 12h8" /></>,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 0 1 4.5 1.5c0 1.7-2 2.2-2 3.5" /><circle cx="12" cy="17.5" r=".6" fill="currentColor" /></>,
 };
 function LineIcon({ name }) {
   return <svg className="admin-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{lineIconArtwork[name]}</svg>;
@@ -94,9 +116,17 @@ export function AdminFrame({ children }) {
   const [notifItems, setNotifItems] = useState([]);
   const [notifUnread, setNotifUnread] = useState(0);
   const notifRef = useRef(null);
+  const navScrollRef = useRef(null);
   const lastOrderNotifRef = useRef(undefined);
   const active = navigation.find(([key, , , href]) => key === "dashboard" ? pathname === href : pathname.startsWith(href))?.[0] || "dashboard";
   const title = navigation.find(([key]) => key === active)?.[1] || "Admin";
+
+  useEffect(() => {
+    const activeLink = navScrollRef.current?.querySelector("a.is-active");
+    if (activeLink) {
+      activeLink.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [active, drawerOpen]);
 
   useEffect(() => {
     let activePoll = true;
@@ -174,14 +204,20 @@ export function AdminFrame({ children }) {
       {drawerOpen && <button className="admin-drawer-scrim" type="button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)} />}
       <aside className={`admin-sidebar${drawerOpen ? " is-open" : ""}`}>
         <a className="admin-brand" href="/admin"><span className="admin-brand__mark">M</span><span>Mitra<span>Shop</span><small>CONTROL PANEL</small></span></a>
-        <p className="admin-nav-label">WORKSPACE</p>
-        <nav className="admin-nav" aria-label="Admin navigation">
-          {navigation.map(([key, label, icon, href]) => (
-            <a key={key} href={href} className={active === key ? "is-active" : ""} onClick={() => setDrawerOpen(false)}>
-              <span className="admin-nav__icon"><LineIcon name={icon} /></span><span>{label}</span>
-            </a>
+        <div className="admin-nav-scroll" ref={navScrollRef}>
+          {navigationGroups.map((group) => (
+            <div className="admin-nav-group" key={group.label}>
+              <p className="admin-nav-label">{group.label}</p>
+              <nav className="admin-nav" aria-label={`${group.label} navigation`}>
+                {group.items.map(([key, label, icon, href]) => (
+                  <a key={key} href={href} className={active === key ? "is-active" : ""} onClick={() => setDrawerOpen(false)}>
+                    <span className="admin-nav__icon"><LineIcon name={icon} /></span><span>{label}</span>
+                  </a>
+                ))}
+              </nav>
+            </div>
           ))}
-        </nav>
+        </div>
         <div className="admin-sidebar__bottom"><span className="admin-avatar">A</span><div><strong>Store admin</strong><small>Administrator</small></div></div>
       </aside>
       <div className="admin-main">
@@ -283,8 +319,38 @@ export function AdminLogin() {
   );
 }
 
-function SectionHeading({ title, description, action, className = "" }) {
-  return <div className={`admin-section-heading ${className}`.trim()}><div><span className="admin-eyebrow">STORE MANAGEMENT</span><h2>{title}</h2><p>{description}</p></div>{action}</div>;
+function getHelpTopicFromPath(pathname = "") {
+  if (pathname.includes("/products")) return "products";
+  if (pathname.includes("/projects")) return "projects";
+  if (pathname.includes("/categories")) return "categories";
+  if (pathname.includes("/media")) return "media";
+  if (pathname.includes("/orders")) return "orders";
+  if (pathname.includes("/customers")) return "customers";
+  if (pathname.includes("/notifications")) return "notifications";
+  if (pathname.includes("/emails")) return "emails";
+  if (pathname.includes("/settings/backup")) return "backup";
+  if (pathname.includes("/settings/clear-data")) return "clear-data";
+  if (pathname.includes("/settings")) return "settings";
+  return "";
+}
+
+function SectionHeading({ title, description, action, className = "", helpTopic }) {
+  const pathname = usePathname();
+  const topic = helpTopic ?? getHelpTopicFromPath(pathname);
+  const helpHref = topic ? `/admin/help?topic=${topic}` : "/admin/help";
+  return (
+    <div className={`admin-section-heading ${className}`.trim()}>
+      <div>
+        <span className="admin-eyebrow">STORE MANAGEMENT</span>
+        <div className="admin-heading-row">
+          <h2>{title}</h2>
+          <a className="admin-help-dot" href={helpHref} title="Is page ki guide kholein" aria-label={`Open help guide for ${title}`}>?</a>
+        </div>
+        <p>{description}</p>
+      </div>
+      {action}
+    </div>
+  );
 }
 
 function useSettingsSaveAction(saveActionRef, action) {
@@ -329,6 +395,56 @@ function DataTable({ headers, rows, emptyText = "No records found." }) {
   );
 }
 
+function GettingStartedChecklist() {
+  const [doneIds, setDoneIds] = useState([]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("mitra-admin-checklist") || "[]");
+      if (Array.isArray(saved)) setDoneIds(saved);
+    } catch {}
+  }, []);
+
+  function toggleStep(id) {
+    setDoneIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        window.localStorage.setItem("mitra-admin-checklist", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
+
+  return (
+    <section className="admin-panel admin-checklist-panel" aria-label="Getting started checklist">
+      <div className="admin-panel__heading">
+        <div>
+          <h3>Getting started ({doneIds.length}/5)</h3>
+          <p>Naye store ko launch karne ke 5 asaan steps.</p>
+        </div>
+        <a className="admin-text-link" href="/admin/help">Full guide →</a>
+      </div>
+      <div className="admin-checklist-list">
+        {GETTING_STARTED_STEPS.map((step) => {
+          const checked = doneIds.includes(step.id);
+          return (
+            <div key={step.id} className={`admin-checklist-item${checked ? " is-done" : ""}`}>
+              <label className="admin-check" style={{ margin: 0 }}>
+                <input type="checkbox" checked={checked} onChange={() => toggleStep(step.id)} />
+                <div>
+                  <strong>{step.title}</strong>
+                  <small>{step.description}</small>
+                </div>
+              </label>
+              <a className="admin-inline-button" href={step.href}>Open</a>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function DashboardPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -364,6 +480,7 @@ function DashboardPage() {
         <MetricCard label="Out of stock" value={data.outOfStock} note="Published products" icon="0" />
         <MetricCard label="New customers" value={data.newCustomers} note="Joined in period" icon="♙" />
       </div>
+      <GettingStartedChecklist />
       <div className="admin-overview-grid">
         <section className="admin-panel">
           <div className="admin-panel__heading"><div><h3>Sales trend</h3><p>Gross revenue by day</p></div></div>
@@ -3192,6 +3309,7 @@ const settingsTabGroups = [
   { label: "Integrations", tabs: [["integrations", "Integrations", "integrations"]] },
   { label: "", tabs: [["seo", "SEO", "seo"]] },
   { label: "Communication", tabs: [["emails", "Emails", "mail"], ["notifications", "Notifications", "bell"]] },
+  { label: "Data & safety", tabs: [["backup", "Backup & restore", "download"], ["clear-data", "Clear data", "security"]] },
 ];
 
 function SettingsPage({ tab, notify }) {
@@ -3293,6 +3411,8 @@ function SettingsPage({ tab, notify }) {
             {tab === "seo" && <SeoPage notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
             {tab === "emails" && <EmailsPage notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
             {tab === "notifications" && <NotificationsPage notify={notify} onDirtyChange={setUnsaved} saveActionRef={saveActionRef} />}
+            {tab === "backup" && <BackupRestorePanel notify={notify} />}
+            {tab === "clear-data" && <ClearDataPanel notify={notify} />}
           </div>
           <div className="settings-save-bar">
             <div className="settings-save-bar__status" aria-live="polite">{unsaved ? "Unsaved changes" : ""}</div>
@@ -3332,6 +3452,7 @@ export function AdminSection({ section, tab }) {
   else if (section === "seo") content = <SeoPage notify={notify} />;
   else if (section === "analytics") content = <AnalyticsPage />;
   else if (section === "settings") content = <SettingsPage tab={tab} notify={notify} />;
+  else if (section === "help") content = <HelpGuidePage />;
   else content = <DashboardPage />;
   return <>{content}<Toast toast={toast} dismiss={() => setToast(null)} /></>;
 }

@@ -14,6 +14,7 @@ const articleSchema = new mongoose.Schema({
   coverImageAlt: { type: String, default: "", trim: true, maxlength: 200 },
   author: { type: String, default: "" },
   status: { type: String, enum: ["draft", "published"], default: "draft" },
+  isDemo: { type: Boolean, default: false },
 }, { timestamps: true });
 
 articleSchema.index({ status: 1, type: 1, createdAt: -1 });

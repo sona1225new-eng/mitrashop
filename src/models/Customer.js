@@ -23,6 +23,7 @@ const customerSchema = new mongoose.Schema({
   googleId: { type: String, trim: true, default: undefined },
   profilePhotoUrl: { type: String, default: "" },
   addresses: { type: [addressSchema], default: [] },
+  isDemo: { type: Boolean, default: false },
 }, { timestamps: true });
 
 customerSchema.index({ googleId: 1 }, { unique: true, sparse: true });

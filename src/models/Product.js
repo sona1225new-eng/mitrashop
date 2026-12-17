@@ -42,6 +42,7 @@ const productSchema = new mongoose.Schema({
   reviews: { type: Number, default: 0, min: 0 },
   views: { type: Number, default: 0, min: 0 },
   badge: { type: String, default: "" },
+  isDemo: { type: Boolean, default: false },
 }, { timestamps: true });
 
 productSchema.index({ name: "text", slug: "text", brand: "text" });

@@ -10,6 +10,7 @@ const categorySchema = new mongoose.Schema({
   order: { type: Number, default: 0 },
   active: { type: Boolean, default: true },
   status: { type: String, enum: ["draft", "published"], default: "published" },
+  isDemo: { type: Boolean, default: false },
 }, { timestamps: true });
 
 export default mongoose.models.Category || mongoose.model("Category", categorySchema);

@@ -88,6 +88,7 @@ const orderSchema = new mongoose.Schema({
     lat: { type: Number, default: null },
     lng: { type: Number, default: null },
   },
+  isDemo: { type: Boolean, default: false },
 }, { timestamps: { createdAt: true, updatedAt: true } });
 
 orderSchema.index({ status:  1, createdAt: -1 });
