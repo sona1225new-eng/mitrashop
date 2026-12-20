@@ -195,6 +195,7 @@ export const bulkImportRowSchema = z.object({
 export const categorySchema = z.object({
   name: z.string().trim().min(2, "Category name is required.").max(120),
   slug: z.string().trim().max(150).optional().default(""),
+  categoryType: z.enum(["main", "subcategory"]).optional(),
   parent: z.union([z.string().trim().min(1), z.null()]).optional().default(null),
   image: z.string().trim().max(2048).default(""),
   description: optionalText,
@@ -213,6 +214,12 @@ export const categorySchema = z.object({
 })).superRefine((value, context) => {
   if (!value.slug || !slugPattern.test(value.slug)) {
     context.addIssue({ code: "custom", path: ["slug"], message: "Enter a valid category slug or name." });
+  }
+  if (value.categoryType === "subcategory" && !value.parent) {
+    context.addIssue({ code: "custom", path: ["parent"], message: "Choose a main category for this subcategory." });
+  }
+  if (value.categoryType === "main" && value.parent) {
+    context.addIssue({ code: "custom", path: ["parent"], message: "Main categories cannot have a parent." });
   }
 });
 

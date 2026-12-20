@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { productSchema } from "../src/lib/adminSchemas.js";
+import { categorySchema, productSchema } from "../src/lib/adminSchemas.js";
 import { getCategoryDepth, getCategoryRoot, resolveProductFormCategories } from "../src/lib/productTaxonomy.js";
 import { formatSpecifications, normalizeSpecifications, parseSpecifications } from "../src/lib/productSpecifications.js";
 
@@ -37,6 +37,13 @@ test("drafts may omit category and subcategory while published products require 
     status: "draft",
     subcategory: "child",
   }).success, false);
+});
+
+test("category type requires a parent only for subcategories", () => {
+  assert.equal(categorySchema.safeParse({ name: "Components", categoryType: "main", parent: null }).success, true);
+  assert.equal(categorySchema.safeParse({ name: "Sensors", categoryType: "subcategory", parent: "root" }).success, true);
+  assert.equal(categorySchema.safeParse({ name: "Sensors", categoryType: "subcategory", parent: null }).success, false);
+  assert.equal(categorySchema.safeParse({ name: "Components", categoryType: "main", parent: "root" }).success, false);
 });
 
 test("specification text is trimmed, empty lines are removed, and plain entries stay plain", () => {

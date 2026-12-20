@@ -867,6 +867,9 @@ function CategoryEditor({ item, initialParent, categories, onClose, onSaved, not
     ...emptyCategory(),
     ...item,
     parent: item ? getAdminCategoryParentId(item) || null : initialParent || null,
+    categoryType: item
+      ? getAdminCategoryParentId(item) ? "subcategory" : "main"
+      : initialParent ? "subcategory" : "main",
     metaTitle: item?.metaTitle || "",
     metaDescription: item?.metaDescription || "",
   }));
@@ -875,10 +878,20 @@ function CategoryEditor({ item, initialParent, categories, onClose, onSaved, not
   const [fieldErrors, setFieldErrors] = useState({});
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const parentOptions = getAdminCategoryParentOptions(categories, item);
+  const hasSubcategories = Boolean(item && categories.some((category) => getAdminCategoryParentId(category) === String(item._id)));
 
   function update(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
     setFieldErrors((current) => ({ ...current, [field]: "" }));
+  }
+
+  function updateCategoryType(categoryType) {
+    setForm((current) => ({
+      ...current,
+      categoryType,
+      parent: categoryType === "main" ? null : current.parent,
+    }));
+    setFieldErrors((current) => ({ ...current, parent: "" }));
   }
 
   async function uploadCategoryImage(file) {
@@ -901,6 +914,7 @@ function CategoryEditor({ item, initialParent, categories, onClose, onSaved, not
     const payload = {
       ...form,
       parent: form.parent || null,
+      categoryType: form.categoryType,
       active: Boolean(form.active),
       status: form.active ? "published" : form.status || "published",
       slug: (form.slug || "").trim() || slugify(form.name),
@@ -949,7 +963,7 @@ function CategoryEditor({ item, initialParent, categories, onClose, onSaved, not
   return (
     <div className="admin-modal-backdrop admin-category-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
       <form className="admin-modal admin-category-editor" onSubmit={saveCategory} noValidate>
-        <div className="admin-modal__heading"><div><span className="admin-eyebrow">CATALOG STRUCTURE</span><h2>{item ? "Edit category" : initialParent ? "Add subcategory" : "Add category"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} disabled={busy} aria-label="Close">×</button></div>
+        <div className="admin-modal__heading"><div><span className="admin-eyebrow">CATALOG STRUCTURE</span><h2>{item ? "Edit category" : form.categoryType === "subcategory" ? "Add subcategory" : "Add category"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} disabled={busy} aria-label="Close">×</button></div>
         {error && <p className="admin-form-error" role="alert">{error}</p>}
         <div className="admin-category-editor__body">
           <section className="admin-category-form-section">
@@ -970,15 +984,28 @@ function CategoryEditor({ item, initialParent, categories, onClose, onSaved, not
           </section>
           <section className="admin-category-form-section">
             <h3>Parent &amp; image</h3>
-            <label className={`admin-field${fieldErrors.parent ? " is-field-error" : ""}`}>
-              <span>Parent category <span className="admin-opt">(optional)</span></span>
-              <select value={form.parent ?? ""} aria-invalid={Boolean(fieldErrors.parent)} aria-describedby={fieldErrors.parent ? "category-parent-error" : "category-parent-help"} onChange={(event) => update("parent", event.target.value || null)}>
-                <option value="">Top-level category</option>
+            <div className="admin-category-type-field">
+              <span className="admin-category-type-label">Category type</span>
+              <div className="admin-category-type-toggle" role="group" aria-label="Category type">
+                <button type="button" aria-pressed={form.categoryType === "main"} className={form.categoryType === "main" ? "is-selected" : ""} onClick={() => updateCategoryType("main")}>Main category</button>
+                <button type="button" aria-pressed={form.categoryType === "subcategory"} className={form.categoryType === "subcategory" ? "is-selected" : ""} disabled={hasSubcategories} onClick={() => updateCategoryType("subcategory")}>Subcategory</button>
+              </div>
+              {hasSubcategories && <small className="admin-category-type-note">This category has subcategories, so it must stay a main category.</small>}
+            </div>
+            <div className="admin-category-type-info" role="status">
+              <span aria-hidden="true">i</span>
+              <p>{form.categoryType === "subcategory"
+                ? "Subcategories live inside a main category. Choose the parent below. Products can then be filed under both."
+                : "Main categories appear at the top level of your catalog and can contain subcategories."}</p>
+            </div>
+            {form.categoryType === "subcategory" && <label className={`admin-field${fieldErrors.parent ? " is-field-error" : ""}`}>
+              <span>Parent category <span className="admin-req">*</span></span>
+              <select value={form.parent ?? ""} aria-invalid={Boolean(fieldErrors.parent)} aria-describedby={fieldErrors.parent ? "category-parent-error" : undefined} onChange={(event) => update("parent", event.target.value || null)}>
+                <option value="">Choose a main category</option>
                 {parentOptions.map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}
               </select>
-              <small id="category-parent-help">Subcategory बनाने के लिए यहाँ parent चुनो। खाली छोड़ोगे तो मुख्य category बनेगी।</small>
               {fieldErrors.parent && <small id="category-parent-error" className="admin-category-field-error">{fieldErrors.parent}</small>}
-            </label>
+            </label>}
             <div className={`admin-field${fieldErrors.image ? " is-field-error" : ""}`}>
               <span>Image <span className="admin-opt">(optional)</span></span>
               <input value={form.image || ""} aria-invalid={Boolean(fieldErrors.image)} onChange={(event) => update("image", event.target.value)} placeholder="Image URL or media ID" />

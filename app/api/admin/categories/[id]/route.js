@@ -28,7 +28,7 @@ export async function PATCH(request, context) {
       const parent = await Category.findById(parsed.data.parent).select("parent").lean();
       if (!parent) return Response.json({ error: "Parent category was not found." }, { status: 400 });
       if (parent.parent) return Response.json({ error: "Subcategories cannot have their own subcategories." }, { status: 400 });
-      if (!current.parent && await Category.exists({ parent: id })) {
+      if (await Category.exists({ parent: id })) {
         return Response.json({ error: "Move this category's subcategories before making it a subcategory." }, { status: 400 });
       }
     }
