@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SEO_PAGE_PATHS } from "./seoDefaults.js";
+import { formatSpecifications } from "./productSpecifications.js";
 
 const optionalText = z.string().trim().optional().default("");
 const optionalNullableNumber = z.preprocess(
@@ -13,6 +14,14 @@ const optionalNullableInt = z.preprocess(
 const imageList = z.array(z.string().trim().min(1).max(2048)).max(12).default([]);
 const includedList = z.array(z.string().trim().min(1).max(120)).max(30).default([]);
 const tagList = z.array(z.string().trim().min(1).max(60)).max(30).default([]);
+const categoryReference = z.preprocess(
+  (value) => value === undefined || value === null
+    ? ""
+    : typeof value === "object"
+      ? String(value._id || value.toString?.() || "")
+      : String(value).trim(),
+  z.string(),
+).default("");
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const slugifyValue = (value) => String(value || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const kitOptionSchema = z.object({
@@ -59,14 +68,12 @@ export const productSchema = z.object({
     z.number().finite().int().min(0).max(10000),
   ).default(5),
   sku: z.string().trim().max(100).optional().default(""),
-  category: z.preprocess(
-    (value) => value === undefined || value === null ? "" : String(value).trim(),
-    z.string(),
-  ).default(""),
+  category: categoryReference,
+  subcategory: categoryReference,
   brand: optionalText,
   weight: z.string().trim().max(80).optional().default(""),
   tags: tagList,
-  specifications: z.any().optional().default([]),
+  specifications: z.preprocess(formatSpecifications, z.string().max(20000)).default(""),
   metaTitle: z.string().trim().max(60).optional().default(""),
   metaDescription: z.string().trim().max(160).optional().default(""),
   focusKeyword: z.string().trim().max(100).optional().default(""),
@@ -84,12 +91,19 @@ export const productSchema = z.object({
   ...value,
   slug: slugifyValue(value.slug) || slugifyValue(value.name),
   category: value.category || null,
+  subcategory: value.subcategory || null,
 })).superRefine((value, context) => {
   if (!value.slug || !slugPattern.test(value.slug)) {
     context.addIssue({ code: "custom", path: ["slug"], message: "Enter a valid slug or product name." });
   }
   if (value.mrp !== null && value.price !== null && value.mrp < value.price) {
     context.addIssue({ code: "custom", path: ["mrp"], message: "MRP must be equal to or higher than price." });
+  }
+  if (value.subcategory && !value.category) {
+    context.addIssue({ code: "custom", path: ["subcategory"], message: "Choose a category before selecting a subcategory." });
+  }
+  if (value.type === "project" && value.kitOptions.length > 0 && !value.kitOptions.some((option) => option.enabled)) {
+    context.addIssue({ code: "custom", path: ["kitOptions"], message: "At least one kit option must be enabled." });
   }
   if (value.status === "draft") {
     if (value.type === "project" && value.kitOptions.length > 0) {
@@ -146,6 +160,9 @@ export const bulkImportRowSchema = z.object({
   categoryId: z.string().trim().max(64).optional().default(""),
   categoryName: z.string().trim().max(180).optional().default(""),
   category: z.string().trim().max(180).optional().default(""),
+  subcategoryId: z.string().trim().max(64).optional().default(""),
+  subcategoryName: z.string().trim().max(180).optional().default(""),
+  subcategory: z.string().trim().max(180).optional().default(""),
   price: z.preprocess(
     (value) => typeof value === "string" && !value.trim() ? Number.NaN : value,
     z.coerce.number().finite().min(0),
@@ -164,10 +181,14 @@ export const bulkImportRowSchema = z.object({
     z.enum(["draft", "published"]).optional(),
   ),
   description: z.string().trim().max(50000).optional().default(""),
+  specifications: z.preprocess(formatSpecifications, z.string().max(20000)).default(""),
   imageUrl: z.string().trim().max(2048).optional().default(""),
 }).superRefine((value, context) => {
   if (value.mrp !== null && value.mrp < value.price) {
     context.addIssue({ code: "custom", path: ["mrp"], message: "MRP must be equal to or higher than price." });
+  }
+  if (value.status === "published" && ![value.categoryId, value.categoryName, value.category, value.subcategoryId, value.subcategoryName, value.subcategory].some(Boolean)) {
+    context.addIssue({ code: "custom", path: ["categoryId"], message: "Category is required to publish." });
   }
 });
 

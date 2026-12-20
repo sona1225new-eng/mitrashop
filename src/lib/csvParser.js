@@ -3,12 +3,15 @@ export const PRODUCT_CSV_HEADERS = [
   "slug",
   "categoryId",
   "categoryName",
+  "subcategoryId",
+  "subcategoryName",
   "price",
   "mrp",
   "stock",
   "sku",
   "status",
   "description",
+  "specifications",
   "imageUrl",
   "createdAt",
 ];
@@ -36,18 +39,21 @@ export function serializeCsv(rows, { includeBom = false } = {}) {
   return includeBom ? `\uFEFF${csv}` : csv;
 }
 
-export function createSampleCsv(category = null) {
+export function createSampleCsv(category = null, subcategory = null) {
   const sample = [
     "Sample LED Kit",
     "sample-led-kit",
     category?._id ? String(category._id) : "",
     category?.name || "",
+    subcategory?._id ? String(subcategory._id) : "",
+    subcategory?.name || "",
     "499",
     "599",
     "10",
     "SAMPLE-001",
     "draft",
     "A compact starter kit, ideal for a first project.",
+    "Operating Voltage (Logic Level): 5V\nInterface: I2C",
     "https://example.com/sample-led-kit.jpg",
     "",
   ];

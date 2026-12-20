@@ -53,7 +53,7 @@ export async function DELETE(request, context) {
     const [item, children, products] = await Promise.all([
       Category.findById(id),
       Category.exists({ parent: id }),
-      Product.exists({ category: id }),
+      Product.exists({ $or: [{ category: id }, { subcategory: id }] }),
     ]);
     if (!item) return Response.json({ error: "Category not found." }, { status: 404 });
     if (children || products) return Response.json({ error: "Move or delete its subcategories and products before deleting this category." }, { status: 409 });

@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { createAdminProductFilter, createAdminProductSort } from "../src/lib/adminProductFilters.js";
 
 test("shares escaped list filters for filtered product exports", () => {
-  const query = new URLSearchParams("search=kit%2B1&category=category-id&status=published&stock=low");
+  const query = new URLSearchParams("search=kit%2B1&category=category-id&subcategory=subcategory-id&status=published&stock=low");
   assert.deepEqual(createAdminProductFilter(query, { type: "product" }), {
     type: "product",
     status: "published",
     category: "category-id",
+    subcategory: "subcategory-id",
     stock: { $gt: 0 },
     $expr: { $lte: ["$stock", { $ifNull: ["$lowStockThreshold", 5] }] },
     $or: [

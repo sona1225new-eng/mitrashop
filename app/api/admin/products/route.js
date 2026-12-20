@@ -9,7 +9,7 @@ import Category from "../../../../src/models/Category.js";
 import Product from "../../../../src/models/Product.js";
 import ProductSlugRedirect from "../../../../src/models/ProductSlugRedirect.js";
 import { syncLegacyProjectFields } from "../../../../src/lib/projectKitOptions.js";
-import mongoose from "mongoose";
+import { validateProductCategories } from "../../../../src/lib/validateProductCategories.js";
 
 export async function GET(request) {
   const authError = await requireAdminApi();
@@ -21,7 +21,10 @@ export async function GET(request) {
     const limit = Math.min(50, Math.max(1, Number(query.get("limit")) || 10));
     const filter = createAdminProductFilter(query);
     const [items, total] = await Promise.all([
-      Product.find(filter).populate("category", "name slug").sort(createAdminProductSort(query)).skip((page - 1) * limit).limit(limit).lean(),
+      Product.find(filter)
+        .populate("category", "name slug parent")
+        .populate("subcategory", "name slug parent")
+        .sort(createAdminProductSort(query)).skip((page - 1) * limit).limit(limit).lean(),
       Product.countDocuments(filter),
     ]);
     return Response.json({ items, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
@@ -39,12 +42,8 @@ export async function POST(request) {
   if (!parsed.success) return validationError(parsed.error);
   try {
     await connectToDatabase();
-    if (!mongoose.isValidObjectId(parsed.data.category)) {
-      return Response.json({ error: "Select an existing category." }, { status: 400 });
-    }
-    if (parsed.data.category && (!mongoose.isValidObjectId(parsed.data.category) || !(await Category.exists({ _id: parsed.data.category })))) {
-      return Response.json({ error: "Select an existing category." }, { status: 400 });
-    }
+    const categoryError = await validateProductCategories(parsed.data.category, parsed.data.subcategory, Category);
+    if (categoryError) return Response.json({ error: categoryError }, { status: 400 });
     const data = syncLegacyProjectFields({ ...parsed.data });
     if (data.type === "project") {
       data.slug = await getAvailableProjectSlug(data.slug);

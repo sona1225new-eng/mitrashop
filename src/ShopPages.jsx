@@ -8,6 +8,7 @@ import { Footer, Header } from "./LandingPageTwo.jsx";
 import { useShopStore } from "./ShopStore.jsx";
 import { getCartProductKey, getProductStockLimit } from "./lib/cartStock.js";
 import { getDefaultProjectKitOption, getProjectFromPrice, getProjectKitOptions } from "./lib/projectKitOptions.js";
+import { parseSpecifications } from "./lib/productSpecifications.js";
 import { pdfCategories, findCategoryBySlug } from "./categoriesData.js";
 import { findCatalogCategoryMatch, productImageUrl, useStorefrontData } from "./StorefrontData.jsx";
 import CategoryLanding from "./CategoryLanding.jsx";
@@ -17,7 +18,14 @@ const imageUrl = (image, width = 900) => productImageUrl(image, width, 85);
 const money = (amount) => `₹${amount.toLocaleString("en-IN")}`;
 
 function getCategoryForProduct(product) {
-  if (product?.categorySlug) return { name: product.category, slug: product.categorySlug };
+  if (product?.categorySlug) {
+    return {
+      name: product.category,
+      slug: product.categorySlug,
+      subcategoryName: product.subcategory || "",
+      subcategorySlug: product.subcategorySlug || "",
+    };
+  }
   if (!product) return { name: "All Products", slug: "development-boards" };
   const found = pdfCategories.find((c) => c.productIds && c.productIds.includes(product.id));
   if (found) return { name: found.name, slug: found.slug };
@@ -514,11 +522,9 @@ function CategoryPage({ slug }) {
             { name: category.name },
           ]}
         />
-        {subcategoryItems.length === 0 && (
-          <div className="shop-container shop-category-page shop-category-landing-products">
-            {categoryProductListing}
-          </div>
-        )}
+        <div className="shop-container shop-category-page shop-category-landing-products">
+          {categoryProductListing}
+        </div>
       </>
     );
   }
@@ -747,29 +753,13 @@ function ProductPage({ slug }) {
       .filter((item) => item && item.id !== product.id)
       .map((item) => [item.id, item])
   ).values()).slice(0, 12);
-  const rawSpecs = product.specifications;
-  const specifications = Array.isArray(rawSpecs)
-    ? rawSpecs
-        .map((row) => [String(row?.label || "").trim(), row?.value ?? ""])
-        .filter(([label, value]) => label && value !== "" && value !== null && value !== undefined)
-    : rawSpecs && typeof rawSpecs === "object"
-      ? Object.entries(rawSpecs).filter(([, value]) => value !== "" && value !== null && value !== undefined)
-      : typeof rawSpecs === "string" && rawSpecs.trim()
-        ? rawSpecs.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
-            const idx = line.indexOf(":");
-            return idx === -1 ? ["Detail", line] : [line.slice(0, idx).trim(), line.slice(idx + 1).trim()];
-          }).filter(([label, value]) => label && value)
-        : [];
+  const specifications = parseSpecifications(product.specifications);
   const manufacturer = typeof product.manufacturer === "string"
     ? product.manufacturer.trim()
     : product.brand !== undefined
       ? String(product.brand || "").trim()
       : brandFor(product);
-  const manufacturerInfo = product.manufacturerInfo && typeof product.manufacturerInfo === "object"
-    ? Object.entries(product.manufacturerInfo).filter(([, value]) => value !== "" && value !== null && value !== undefined)
-    : [];
-  const weightRow = product.weight && String(product.weight).trim() ? [["Weight", String(product.weight).trim()]] : [];
-  const specificationRows = [...specifications, ...weightRow, ...manufacturerInfo];
+  const specificationRows = specifications.filter((row) => row.label && row.value);
   const features = Array.isArray(product.features)
     ? product.features
     : Array.isArray(product.highlights) ? product.highlights : [];
@@ -857,12 +847,11 @@ function ProductPage({ slug }) {
     </>
   );
   const hasDescription = Boolean((product.description && String(product.description).trim()) || features.length > 0);
-  const hasSpecs = specificationRows.length > 0;
+  const hasSpecs = specifications.length > 0;
   const hasWarranty = Boolean(product.warranty || product.warrantyDetails);
   const hasAttachments = attachments.length > 0;
   const availableTabs = [
-    ...(hasDescription ? [["description", "Description"]] : []),
-    ...(hasSpecs ? [["specifications", "Specifications"]] : []),
+    ...(hasDescription || hasSpecs ? [["description", "Description"]] : []),
     ...(hasWarranty ? [["warranty", "Warranty"]] : []),
     ["reviews", "Reviews"],
     ["qa", "Q&A"],
@@ -877,10 +866,14 @@ function ProductPage({ slug }) {
         <h3>Key features</h3>
         <ul>{features.map((feature, index) => <li key={`${feature}-${index}`}>{typeof feature === "string" ? feature : feature.name || feature.label}</li>)}</ul>
       </>}
+      {hasSpecs && <section className="shop-product-description-specifications">
+        <h3>Specifications</h3>
+        {specifications.every((row) => row.label && row.value)
+          ? <div className="shop-product-specifications">{specifications.map((row, index) => <div className="shop-product-specifications__row" key={`${row.label}-${index}`} data-alternate={index % 2 === 1}><span>{row.label}</span><strong>{row.value}</strong></div>)}</div>
+          : <ul>{specifications.map((row, index) => <li key={`${row.text}-${index}`}>{row.text}</li>)}</ul>}
+      </section>}
     </div>
-    : effectiveTab === "specifications"
-      ? <div className="shop-product-specifications">{specificationRows.map(([label, value], index) => <div className="shop-product-specifications__row" key={label} data-alternate={index % 2 === 1}><span>{label}</span><strong>{Array.isArray(value) ? value.join(", ") : String(value)}</strong></div>)}</div>
-      : effectiveTab === "warranty"
+    : effectiveTab === "warranty"
         ? <div className="shop-product-warranty-copy"><strong>{product.warranty || "Warranty information"}</strong><p>{product.warrantyDetails || "Warranty coverage and terms will be confirmed with your order. Contact Mitra Shop support for assistance."}</p></div>
         : effectiveTab === "reviews"
           ? reviewTabContent
@@ -896,7 +889,11 @@ function ProductPage({ slug }) {
 
   return (
     <div className="shop-container shop-product-page">
-      <Breadcrumbs items={[{ label: "Shop", href: "/landing-page-two" }, { label: prodCategory.name, href: `/category/${prodCategory.slug}` }, { label: product.name }]} />
+      <Breadcrumbs items={[
+        { label: prodCategory.name, href: `/category/${prodCategory.slug}` },
+        ...(prodCategory.subcategorySlug ? [{ label: prodCategory.subcategoryName, href: `/category/${prodCategory.subcategorySlug}` }] : []),
+        { label: product.name },
+      ]} />
       <div className="shop-product-detail">
         <aside className="shop-product-gallery-sticky" ref={galleryColumnRef}>
           <div className={`shop-gallery-layout${gallery.length > 0 ? " has-thumbnails" : ""}`}>
@@ -999,7 +996,7 @@ function ProductPage({ slug }) {
             </div>
           )}
           {specificationRows.length > 0 && <div className="shop-product-spec-preview">
-            {specificationRows.slice(0, 3).map(([label, value]) => <span key={label}><strong>{label}</strong>{Array.isArray(value) ? value.join(", ") : String(value)}</span>)}
+            {specificationRows.slice(0, 3).map((row, index) => <span key={`${row.label}-${index}`}><strong>{row.label}</strong>{row.value}</span>)}
           </div>}
           {unavailable && <p className="shop-unavailable-note">This item cannot be added to your cart right now.</p>}
 

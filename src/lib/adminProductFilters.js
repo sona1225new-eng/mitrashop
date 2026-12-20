@@ -10,6 +10,7 @@ export function createAdminProductFilter(query, { type, includeFilters = true } 
 
   if (query.get("status")) filter.status = query.get("status");
   if (query.get("category")) filter.category = query.get("category");
+  if (query.get("subcategory")) filter.subcategory = query.get("subcategory");
   if (query.get("stock") === "out") filter.stock = 0;
   if (query.get("stock") === "low") {
     filter.stock = { $gt: 0 };

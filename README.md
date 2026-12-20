@@ -2,6 +2,15 @@
 
 ## 0. Recent changes
 
+### Product categories and specifications
+
+- Admin product and ready-made project forms keep the parent Category separate from the optional Subcategory; changing the parent clears the subcategory.
+- Published products and projects require a parent category. Category pages aggregate products assigned to descendants, while subcategory pages contain products assigned directly to that subcategory.
+- Product pages show Home → Category → Subcategory → Product breadcrumbs when a subcategory is assigned; the header category menu data is unchanged.
+- Product descriptions remain plain text. Optional specifications are stored as trimmed, line-separated plain text and rendered below the description as a label/value table or bullets.
+- Product CSV import/export includes `categoryId`, `categoryName`, `subcategoryId`, `subcategoryName`, and `specifications`. Existing category-only CSV files remain supported; a legacy subcategory value resolves to its parent and itself.
+- Existing products/projects whose category points to a subcategory can be migrated with `npm run migrate:product-categories -- --apply`. First run without `--apply` to review the dry run.
+
 ### Customer account dashboard update
 
 Recent work ne `src/CustomerDashboard.jsx` ko ek compact customer-account experience mein rewrite kiya hai:
@@ -125,7 +134,7 @@ The script only updates projects that do not already have kit options. Admin →
 
 ### Product CSV import/export
 
-Admin → Products can export current search/category/status filters or all products (ready-made projects are excluded). CSV columns are `name,slug,categoryId,categoryName,price,mrp,stock,sku,status,description,imageUrl,createdAt`; exports include a UTF-8 BOM and quote commas, quotes, and embedded newlines. Bulk import accepts category IDs, with category slug/name and the legacy `category` column as fallbacks; blank category cells preserve uncategorized products. Use Update existing to round-trip exported products; an exported `status` is preserved, while older imports without that column create drafts.
+Admin → Products can export current search/category/subcategory/status filters or all products (ready-made projects are excluded). CSV columns are `name,slug,categoryId,categoryName,subcategoryId,subcategoryName,price,mrp,stock,sku,status,description,specifications,imageUrl,createdAt`; exports include a UTF-8 BOM and quote commas, quotes, and embedded newlines. Bulk import accepts category/subcategory IDs, slugs, or names, and older category-only CSV files remain supported. Blank category cells keep products unassigned; blank image URLs clear product images. Use Update existing to round-trip exported products; an exported `status` is preserved, while older imports without that column create drafts.
 
 ### Cart stock and product views
 

@@ -9,6 +9,7 @@ import ProductSlugRedirect from "../../../../../src/models/ProductSlugRedirect.j
 import Category from "../../../../../src/models/Category.js";
 import mongoose from "mongoose";
 import { syncLegacyProjectFields } from "../../../../../src/lib/projectKitOptions.js";
+import { validateProductCategories } from "../../../../../src/lib/validateProductCategories.js";
 
 export async function PATCH(request, context) {
   const authError = await requireAdminApi();
@@ -23,9 +24,8 @@ export async function PATCH(request, context) {
     if (!mongoose.isValidObjectId(id)) return Response.json({ error: "Invalid product id." }, { status: 400 });
     const existing = await Product.findById(id).select("slug type").lean();
     if (!existing) return Response.json({ error: "Product not found." }, { status: 404 });
-    if (parsed.data.category && (!mongoose.isValidObjectId(parsed.data.category) || !(await Category.exists({ _id: parsed.data.category })))) {
-      return Response.json({ error: "Select an existing category." }, { status: 400 });
-    }
+    const categoryError = await validateProductCategories(parsed.data.category, parsed.data.subcategory, Category);
+    if (categoryError) return Response.json({ error: categoryError }, { status: 400 });
     const data = syncLegacyProjectFields({ ...parsed.data });
     if (data.type === "project") {
       data.slug = await getAvailableProjectSlug(data.slug, existing._id);

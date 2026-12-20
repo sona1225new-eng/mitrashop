@@ -8,6 +8,8 @@ import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "./lib/seoDefaults.js";
 import { slugifyProjectTitle } from "./lib/projectSlugs.js";
 import { getProjectFromPrice } from "./lib/projectKitOptions.js";
+import { getCategoryDepth, getCategoryRoot, resolveProductFormCategories } from "./lib/productTaxonomy.js";
+import { formatSpecifications, normalizeSpecifications } from "./lib/productSpecifications.js";
 import { MediaPage, MediaPickerModal, uploadFilesToMediaLibrary } from "./components/AdminMediaPicker.jsx";
 import BackupRestorePanel from "./components/BackupRestorePanel.jsx";
 import ClearDataPanel from "./components/ClearDataPanel.jsx";
@@ -522,7 +524,7 @@ function DashboardPage() {
 
 const emptyProduct = (type = "product") => ({
   name: "", slug: "", description: "", images: [], price: "", mrp: "", stock: "", lowStockThreshold: 5, sku: "",
-  category: "", brand: "", weight: "", tags: [], specifications: [],
+  category: "", subcategory: "", brand: "", weight: "", tags: [], specifications: "",
   metaTitle: "", metaDescription: "", focusKeyword: "", shareImage: "",
   type, level: type === "project" ? "Beginner" : "",
   included: [], kitOptions: type === "project" ? [{
@@ -546,10 +548,11 @@ function flattenCategories(categories, depth = 0, result = []) {
 }
 
 function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
+  const taxonomy = resolveProductFormCategories(item, categories);
   const initialForm = item ? {
     ...emptyProduct(type),
     ...item,
-    category: item.category?._id || item.category || "",
+    ...taxonomy,
     images: item.images || [],
     price: item.price ?? "",
     mrp: item.mrp ?? "",
@@ -575,14 +578,7 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
   const [includedInput, setIncludedInput] = useState((item?.included || []).join(", "));
   const [tagsInput, setTagsInput] = useState((Array.isArray(item?.tags) ? item.tags : []).join(", "));
   const [specsInput, setSpecsInput] = useState(() => {
-    const raw = item?.specifications;
-    if (Array.isArray(raw)) {
-      return raw.map((row) => (row?.label ? `${row.label}: ${row.value ?? ""}` : String(row || ""))).filter(Boolean).join("\n");
-    }
-    if (raw && typeof raw === "object") {
-      return Object.entries(raw).map(([key, value]) => `${key}: ${value}`).join("\n");
-    }
-    return typeof raw === "string" ? raw : "";
+    return formatSpecifications(item?.specifications);
   });
   const [projectSlugEdited, setProjectSlugEdited] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -592,7 +588,11 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [dragImageIndex, setDragImageIndex] = useState(null);
   const modalRef = useRef(null);
-  const allCategories = flattenCategories(categories);
+  const parentCategories = categories.filter((category) => !category.parent);
+  const subcategoryOptions = form.category
+    ? categories.filter((category) => String(category._id) !== form.category
+      && String(getCategoryRoot(category, categories)?._id || "") === form.category)
+    : [];
 
   function update(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -694,23 +694,13 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
     const enabledOptions = form.kitOptions.filter((option) => option.enabled);
     const cheapestOption = enabledOptions.reduce((lowest, option) => !lowest || Number(option.price) < Number(lowest.price) ? option : lowest, null);
     const defaultOption = enabledOptions.find((option) => option.isDefault) || enabledOptions[0];
-    const parsedSpecs = specsInput
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const idx = line.indexOf(":");
-        if (idx === -1) return { label: "Detail", value: line };
-        return { label: line.slice(0, idx).trim(), value: line.slice(idx + 1).trim() };
-      })
-      .filter((row) => row.label && row.value);
     const payload = {
       ...form,
       status: nextStatus,
       type,
       slug: (form.slug || "").trim() || (type === "project" ? slugifyProjectTitle(form.name) : slugify(form.name)),
       tags: tagsInput.split(",").map((value) => value.trim()).filter(Boolean),
-      specifications: parsedSpecs,
+      specifications: normalizeSpecifications(specsInput),
       included: includedInput.split(",").map((value) => value.trim()).filter(Boolean),
       ...(type === "project" ? {
         price: cheapestOption?.price !== undefined && cheapestOption?.price !== "" ? cheapestOption.price : form.price,
@@ -766,7 +756,8 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
         <div className="admin-form-grid">
           <label className={`admin-field${invalidField === "name" ? " is-field-error" : ""}`}><span>Name <span className="admin-req">*</span></span><input data-field="name" value={form.name} onChange={(event) => updateName(event.target.value)} /></label>
           <label className={`admin-field${invalidField === "slug" ? " is-field-error" : ""}`}><span>Slug <span className="admin-opt">(optional)</span></span><input data-field="slug" value={form.slug} onChange={(event) => updateSlug(event.target.value)} placeholder="Auto-generated from name" />{type === "project" && <small>Auto-generated from the title until edited. Changing it redirects the old project URL.</small>}</label>
-          <label className={`admin-field${invalidField === "category" ? " is-field-error" : ""}`}><span>Category <span className="admin-req">*</span></span><select data-field="category" value={form.category} onChange={(event) => update("category", event.target.value)}><option value="">Select category</option>{allCategories.map((category) => <option key={category._id} value={category._id}>{`${"— ".repeat(category.depth)}${category.name}`}</option>)}</select></label>
+          <label className={`admin-field${invalidField === "category" ? " is-field-error" : ""}`}><span>Category {form.status === "published" ? <span className="admin-req">*</span> : <span className="admin-opt">(required to publish)</span>}</span><select data-field="category" value={form.category} onChange={(event) => { update("category", event.target.value); update("subcategory", ""); }}><option value="">Select category</option>{parentCategories.map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}</select></label>
+          <label className="admin-field"><span>Subcategory <span className="admin-opt">(optional)</span></span><select data-field="subcategory" value={form.subcategory} disabled={!subcategoryOptions.length} onChange={(event) => update("subcategory", event.target.value)}><option value="">Select subcategory</option>{subcategoryOptions.map((category) => <option key={category._id} value={category._id}>{`${"— ".repeat(Math.max(0, getCategoryDepth(category, categories) - 1))}${category.name}`}</option>)}</select></label>
           <label className="admin-field"><span>Brand <span className="admin-opt">(optional)</span></span><input value={form.brand} onChange={(event) => update("brand", event.target.value)} /></label>
           {type === "product" && <>
             <label className={`admin-field${invalidField === "price" ? " is-field-error" : ""}`}><span>Price (₹) <span className="admin-req">*</span></span><input data-field="price" type="number" min="0" step="0.01" value={form.price} onChange={(event) => update("price", event.target.value)} /></label>
@@ -813,7 +804,7 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
             </div>
           </>}
           <label className="admin-field admin-field--full"><span>Description <span className="admin-opt">(optional)</span></span><textarea rows="3" value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
-          <label className="admin-field admin-field--full"><span>Specifications <span className="admin-opt">(optional)</span></span><textarea rows="3" value={specsInput} onChange={(event) => setSpecsInput(event.target.value)} placeholder={"Operating Voltage: 3.3V\nFlash Memory: 4MB"} /><small>One specification per line in Label: Value format.</small></label>
+          <label className="admin-field admin-field--full"><span>Specifications <span className="admin-opt">(optional)</span></span><textarea rows="4" value={specsInput} onChange={(event) => setSpecsInput(event.target.value)} placeholder={"Operating Voltage (Logic Level): 5V\nFlash Memory: 4MB"} /><small>हर लाइन में एक specification लिखें</small></label>
           <div className="admin-field admin-field--full">
             <span className="admin-label">Images <span className="admin-opt">(optional · first image is main)</span></span>
             <div className="admin-upload-row">
@@ -1671,6 +1662,7 @@ function ProductsPage({ type, notify }) {
   const [editor, setEditor] = useState(undefined);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
+  const [subcategory, setSubcategory] = useState("");
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
@@ -1685,7 +1677,7 @@ function ProductsPage({ type, notify }) {
   async function load() {
     setLoading(true); setError("");
     try {
-      const query = new URLSearchParams({ page: String(page), limit: "10", type, search, ...(category ? { category } : {}), ...(status ? { status } : {}), ...(type === "product" && sort !== "newest" ? { sort } : {}) });
+      const query = new URLSearchParams({ page: String(page), limit: "10", type, search, ...(category ? { category } : {}), ...(subcategory ? { subcategory } : {}), ...(status ? { status } : {}), ...(type === "product" && sort !== "newest" ? { sort } : {}) });
       const [productResult, categoryResult] = await Promise.all([
         api(`/api/admin/products?${query}`),
         api("/api/admin/categories"),
@@ -1694,7 +1686,7 @@ function ProductsPage({ type, notify }) {
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
   }
-  useEffect(() => { load(); }, [page, type, search, category, status, sort]);
+  useEffect(() => { load(); }, [page, type, search, category, subcategory, status, sort]);
 
   useEffect(() => {
     if (!importExportOpen) return undefined;
@@ -1727,8 +1719,9 @@ function ProductsPage({ type, notify }) {
     if (!window.confirm(`${next === "draft" ? "Hide" : "Publish"} "${item.name}"?`)) return;
     try {
       const images = item.images || [];
+      const taxonomy = resolveProductFormCategories(item, categories);
       await api(`/api/admin/products/${item._id}`, { method: "PATCH", body: JSON.stringify({
-        ...item, category: item.category?._id || item.category, images, status: next,
+        ...item, ...taxonomy, images, status: next,
       }) });
       notify(`Product moved to ${next}.`, "success"); load();
     } catch (err) { notify(err.message, "error"); }
@@ -1742,6 +1735,7 @@ function ProductsPage({ type, notify }) {
       if (exportScope === "filtered") {
         if (search.trim()) query.set("search", search.trim());
         if (category) query.set("category", category);
+        if (subcategory) query.set("subcategory", subcategory);
         if (status) query.set("status", status);
       }
       const response = await fetch(`/api/admin/products/export?${query}`);
@@ -1765,8 +1759,11 @@ function ProductsPage({ type, notify }) {
   }
 
   function downloadSample() {
-    const sampleCategory = categories.find((entry) => entry.active) || categories[0] || null;
-    const blob = new Blob([createSampleCsv(sampleCategory)], { type: "text/csv;charset=utf-8" });
+    const sampleCategory = categories.find((entry) => entry.active && !entry.parent) || categories.find((entry) => !entry.parent) || null;
+    const sampleSubcategory = sampleCategory
+      ? categories.find((entry) => String(getCategoryRoot(entry, categories)?._id || "") === String(sampleCategory._id) && String(entry._id) !== String(sampleCategory._id)) || null
+      : null;
+    const blob = new Blob([createSampleCsv(sampleCategory, sampleSubcategory)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -1775,7 +1772,10 @@ function ProductsPage({ type, notify }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
-  const flatCategories = useMemo(() => flattenCategories(categories), [categories]);
+  const parentCategories = useMemo(() => categories.filter((entry) => !entry.parent), [categories]);
+  const filterSubcategories = useMemo(() => category
+    ? categories.filter((entry) => String(entry._id) !== category && String(getCategoryRoot(entry, categories)?._id || "") === category)
+    : [], [categories, category]);
   return (
     <>
       <SectionHeading className={type === "product" ? "admin-product-section-heading" : ""} title={title} description={type === "project" ? "Manage the ready-to-build projects shown in the storefront." : "Manage your products, visibility, and inventory."} action={<div className="admin-product-actions">{type === "product" && <div className="admin-import-export" ref={importExportRef}>
@@ -1807,11 +1807,11 @@ function ProductsPage({ type, notify }) {
         </div>}
       </div>}<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>{type === "product" ? "+ Add product" : "＋ Add project"}</button></div>} />
       <section className="admin-panel">
-        <div className={`admin-toolbar${type === "product" ? " admin-products-toolbar" : ""}`}><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder={`Search ${type === "project" ? "projects" : "products"}…`} /></label><select aria-label="Filter by category" value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); }}><option value="">All categories</option>{flatCategories.map((entry) => <option key={entry._id} value={entry._id}>{`${"— ".repeat(entry.depth)}${entry.name}`}</option>)}</select><select aria-label="Filter by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select>{type === "product" && <select aria-label="Sort by" value={sort} onChange={(event) => { setPage(1); setSort(event.target.value); }}><option value="newest">Sort by: Newest</option><option value="most_viewed">Sort by: Most viewed</option></select>}</div>
+        <div className={`admin-toolbar${type === "product" ? " admin-products-toolbar" : ""}`}><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder={`Search ${type === "project" ? "projects" : "products"}…`} /></label><select aria-label="Filter by category" value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); setSubcategory(""); }}><option value="">All categories</option>{parentCategories.map((entry) => <option key={entry._id} value={entry._id}>{entry.name}</option>)}</select><select aria-label="Filter by subcategory" value={subcategory} disabled={!filterSubcategories.length} onChange={(event) => { setPage(1); setSubcategory(event.target.value); }}><option value="">All subcategories</option>{filterSubcategories.map((entry) => <option key={entry._id} value={entry._id}>{`${"— ".repeat(Math.max(0, getCategoryDepth(entry, categories) - 1))}${entry.name}`}</option>)}</select><select aria-label="Filter by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select>{type === "product" && <select aria-label="Sort by" value={sort} onChange={(event) => { setPage(1); setSort(event.target.value); }}><option value="newest">Sort by: Newest</option><option value="most_viewed">Sort by: Most viewed</option></select>}</div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading {title.toLowerCase()}…</div> : <DataTable headers={type === "product" ? ["Item", "Category", "Price", "Stock", "Views", "Status", "Actions"] : ["Item", "Category", "From", "Kit options", "Stock", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading {title.toLowerCase()}…</div> : <DataTable headers={type === "product" ? ["Item", "Category", "Subcategory", "Price", "Stock", "Views", "Status", "Actions"] : ["Item", "Category", "Subcategory", "From", "Kit options", "Stock", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
           <td data-label="Item"><div className="admin-product-cell">{item.images?.[0] && <img src={item.images[0].startsWith("http") ? item.images[0] : `https://images.unsplash.com/${item.images[0]}?auto=format&fit=crop&w=100&q=80`} alt="" />}<span><strong>{item.name}</strong><small>/{item.slug}</small></span></div></td>
-          <td data-label="Category">{item.category?.name || "Unassigned"}</td>{type === "project" ? <>
+          <td data-label="Category">{item.category?.name || "Unassigned"}</td><td data-label="Subcategory">{item.subcategory?.name || "—"}</td>{type === "project" ? <>
             <td data-label="From">{money(getProjectFromPrice(item))}</td>
             <td data-label="Kit options">{item.kitOptions?.length || 1}</td>
           </> : <td data-label="Price">{money(item.price)}{item.mrp && <small className="admin-subtext">MRP {money(item.mrp)}</small>}</td>}<td data-label="Stock">{type === "project" && item.kitOptions?.length
@@ -1887,7 +1887,7 @@ function ProductBulkImportModal({ categories, onClose, onComplete, onDownloadSam
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
       <section className="admin-modal admin-modal--wide admin-csv-modal" role="dialog" aria-modal="true" aria-labelledby="admin-csv-heading">
         <div className="admin-modal__heading"><div><span className="admin-eyebrow">PRODUCT CATALOG</span><h2 id="admin-csv-heading">Bulk import CSV</h2></div><button type="button" className="admin-icon-button" onClick={onClose} disabled={busy} aria-label="Close">×</button></div>
-        <p className="admin-csv-help">Upload up to 500 product rows (2 MB max). Category ID is recommended; an existing category slug or name also works. Blank category cells keep products unassigned; blank image URLs clear product images. New products default to draft unless the CSV includes status.</p>
+        <p className="admin-csv-help">Upload up to 500 product rows (2 MB max). Category and subcategory IDs are recommended; existing slugs or names also work. Older CSV files with only a category column are supported. Blank category cells keep products unassigned; blank image URLs clear product images. New products default to draft unless the CSV includes status.</p>
         {error && <p className="admin-form-error" role="alert">{error}</p>}
         <div className="admin-csv-controls">
           <label className="admin-upload-button">Choose CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={selectFile} /></label>
@@ -1903,9 +1903,9 @@ function ProductBulkImportModal({ categories, onClose, onComplete, onDownloadSam
         {previewRows && <section className="admin-csv-preview" aria-live="polite">
           <div className="admin-panel__heading"><div><h3>Preview</h3><p>{validCount} ready · {skippedCount} skipped · {invalidCount} invalid</p></div></div>
           {previewRows.length ? <div className="admin-table-wrap"><table className="admin-table">
-            <thead><tr><th>Row</th><th>Name / slug</th><th>Category ID / name</th><th>Price</th><th>Stock</th><th>SKU</th><th>Result</th></tr></thead>
+            <thead><tr><th>Row</th><th>Name / slug</th><th>Category</th><th>Subcategory</th><th>Price</th><th>Stock</th><th>SKU</th><th>Result</th></tr></thead>
             <tbody>{previewRows.map((row) => <tr key={row.rowNumber} className={`admin-csv-preview__row admin-csv-preview__row--${row.status}`}>
-              <td data-label="Row">{row.rowNumber}</td><td data-label="Name / slug"><strong>{row.name || "—"}</strong><small>{row.slug}</small></td><td data-label="Category ID / name"><strong>{row.categoryId || "—"}</strong><small>{row.category || ""}</small></td><td data-label="Price">{row.price === "" ? "—" : Number.isFinite(Number(row.price)) ? money(row.price) : row.price}</td><td data-label="Stock">{row.stock === "" ? "—" : row.stock}</td><td data-label="SKU">{row.sku || "—"}</td>
+              <td data-label="Row">{row.rowNumber}</td><td data-label="Name / slug"><strong>{row.name || "—"}</strong><small>{row.slug}</small></td><td data-label="Category"><strong>{row.category || "—"}</strong><small>{row.categoryId || ""}</small></td><td data-label="Subcategory"><strong>{row.subcategory || "—"}</strong><small>{row.subcategoryId || ""}</small></td><td data-label="Price">{row.price === "" ? "—" : Number.isFinite(Number(row.price)) ? money(row.price) : row.price}</td><td data-label="Stock">{row.stock === "" ? "—" : row.stock}</td><td data-label="SKU">{row.sku || "—"}</td>
               <td data-label="Result"><strong>{row.status === "valid" ? (row.action === "update" ? "Update" : "Ready") : row.status === "skipped" ? "Skipped" : "Invalid"}</strong>{row.reason && <small>{row.reason}</small>}</td>
             </tr>)}</tbody>
           </table></div> : <EmptyState>No product rows found in this CSV.</EmptyState>}

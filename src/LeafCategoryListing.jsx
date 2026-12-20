@@ -52,7 +52,7 @@ export default function LeafCategoryListing({
 
   const productsToShow = useMemo(() => {
     const results = filteredProducts.map((product) => ({ product, alsoIn: null }));
-    if (!hasActiveFilters) {
+    if (!hasActiveFilters && !activeSubcategory) {
       const seen = new Set(baseProducts.map((product) => product.id));
       const siblingProducts = [];
       siblingCategories.forEach((sibling) => {

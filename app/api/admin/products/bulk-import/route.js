@@ -19,13 +19,14 @@ const requestSchema = z.object({
 });
 
 function responseRow(entry) {
-  const resolvedCategoryName = entry.category?.name || entry.data?.categoryName || entry.data?.category || "";
   return {
     rowNumber: entry.rowNumber,
     name: entry.data?.name || entry.values.name || "",
     slug: entry.data?.slug || entry.values.slug || "",
     categoryId: entry.category?._id ? String(entry.category._id) : entry.data?.categoryId || "",
-    category: resolvedCategoryName,
+    category: entry.category?.name || entry.data?.categoryName || entry.data?.category || "",
+    subcategoryId: entry.subcategory?._id ? String(entry.subcategory._id) : entry.data?.subcategoryId || "",
+    subcategory: entry.subcategory?.name || entry.data?.subcategoryName || entry.data?.subcategory || "",
     price: entry.data?.price ?? entry.values.price ?? "",
     stock: entry.data?.stock ?? entry.values.stock ?? "",
     sku: entry.data?.sku || entry.values.sku || "",
@@ -45,8 +46,12 @@ async function prepareRows(parsedCsv, duplicateAction) {
       categoryId: row.values.categoryid || row.values["category id"] || "",
       categoryName: row.values.categoryname || "",
       category: row.values.category || "",
+      subcategoryId: row.values.subcategoryid || row.values["subcategory id"] || "",
+      subcategoryName: row.values.subcategoryname || "",
+      subcategory: row.values.subcategory || "",
       status: row.values.status || "",
       imageUrl: row.values.imageurl || "",
+      specifications: row.values.specifications || "",
     };
     const parsed = bulkImportRowSchema.safeParse(values);
     if (!parsed.success) {
@@ -63,17 +68,15 @@ async function prepareRows(parsedCsv, duplicateAction) {
   const validEntries = entries.filter((entry) => entry.status === "valid");
   if (!validEntries.length) return entries;
 
-  const categories = await Category.find().select("_id name slug").lean();
+  const categories = await Category.find().select("_id name slug parent").lean();
   for (const entry of validEntries) {
-    if (![entry.data.categoryId, entry.data.categoryName, entry.data.category].some((value) => value.trim())) {
-      entry.category = null;
-      continue;
-    }
     const result = resolveBulkImportCategory(entry.data, categories);
-    if (result.category) entry.category = result.category;
-    else {
+    if (result.error) {
       entry.status = "invalid";
       entry.reason = result.error;
+    } else {
+      entry.category = result.category;
+      entry.subcategory = result.subcategory;
     }
   }
 
@@ -158,9 +161,9 @@ export async function POST(request) {
     return Response.json({ error: error.message }, { status: 400 });
   }
   const missingHeaders = REQUIRED_PRODUCT_IMPORT_HEADERS.filter((header) => !parsedCsv.headers.includes(header));
-  const hasCategoryColumn = ["categoryid", "category id", "categoryname", "category"].some((header) => parsedCsv.headers.includes(header));
+  const hasCategoryColumn = ["categoryid", "category id", "categoryname", "category", "subcategoryid", "subcategory id", "subcategoryname", "subcategory"].some((header) => parsedCsv.headers.includes(header));
   if (missingHeaders.length || !hasCategoryColumn) {
-    if (!hasCategoryColumn) missingHeaders.push("categoryId, categoryName, or category");
+    if (!hasCategoryColumn) missingHeaders.push("categoryId, categoryName, subcategoryId, subcategoryName, or category");
   }
   if (missingHeaders.length) {
     return Response.json({ error: `CSV is missing required columns: ${missingHeaders.join(", ")}.` }, { status: 400 });
@@ -189,11 +192,13 @@ export async function POST(request) {
         name: entry.data.name,
         slug: entry.data.slug,
         category: entry.category?._id || null,
+        subcategory: entry.subcategory?._id || null,
         price: entry.data.price,
         mrp: entry.data.mrp,
         stock: entry.data.stock,
         sku: entry.data.sku,
         description: entry.data.description,
+        specifications: entry.data.specifications,
         images: entry.data.imageUrl ? [entry.data.imageUrl] : [],
         type: "product",
       };

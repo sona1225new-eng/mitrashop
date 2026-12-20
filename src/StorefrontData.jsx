@@ -25,6 +25,21 @@ function collectProductCategories(categories, depth = 0) {
 
 collectProductCategories(staticCategories);
 
+function findStaticCategoryTrail(target, categories = staticCategories, root = null) {
+  for (const category of categories) {
+    const rootCategory = root || category;
+    if (category.slug === target?.slug) {
+      return {
+        category: rootCategory,
+        subcategory: category.slug === rootCategory.slug ? null : category,
+      };
+    }
+    const nested = findStaticCategoryTrail(target, category.subcategories || [], rootCategory);
+    if (nested) return nested;
+  }
+  return null;
+}
+
 const staticProductItems = [
   ...staticProducts.featured.map((product) => ({ ...product, featured: true })),
   ...staticProducts.recommended,
@@ -35,9 +50,12 @@ const staticProductItems = [
 const staticCatalog = {
   categories: staticCategories,
   products: staticProductItems.map((product) => {
-    const category = product.category === "Ready-made Projects"
+    const assignedCategory = product.category === "Ready-made Projects"
       ? readyMadeProjectsCategory
       : productCategories.get(product.id)?.category;
+    const categoryTrail = findStaticCategoryTrail(assignedCategory);
+    const category = categoryTrail?.category || assignedCategory;
+    const subcategory = categoryTrail?.subcategory;
     const image = product.image || "";
     return {
       ...product,
@@ -45,6 +63,9 @@ const staticCatalog = {
       category: category?.name || product.category || "Shop",
       categoryId: category?.slug || "",
       categorySlug: category?.slug || "",
+      subcategory: subcategory?.name || "",
+      subcategoryId: subcategory?.slug || "",
+      subcategorySlug: subcategory?.slug || "",
       image,
       images: image ? [image] : [],
       mrp: product.mrp ?? product.oldPrice,

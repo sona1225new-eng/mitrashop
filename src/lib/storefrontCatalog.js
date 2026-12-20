@@ -3,11 +3,12 @@ import { connectToDatabase } from "./db.js";
 import Category from "../models/Category.js";
 import Product from "../models/Product.js";
 import { getDefaultProjectKitOption, getProjectFromPrice, getProjectKitOptions } from "./projectKitOptions.js";
+import { formatSpecifications } from "./productSpecifications.js";
 
-function categoryTree(categories, products) {
+export function categoryTree(categories, products) {
   const productIds = new Map();
   for (const product of products) {
-    const categoryId = String(product.category || "");
+    const categoryId = String(product.subcategory || product.category || "");
     if (!productIds.has(categoryId)) productIds.set(categoryId, []);
     productIds.get(categoryId).push(product.slug);
   }
@@ -35,6 +36,13 @@ function categoryTree(categories, products) {
     nodes.forEach((node) => sortNodes(node.subcategories));
   };
   sortNodes(roots);
+  const collectDescendantProducts = (node) => {
+    const ids = [...node.productIds];
+    for (const child of node.subcategories) ids.push(...collectDescendantProducts(child));
+    if (!node.parentId) node.productIds = [...new Set(ids)];
+    return ids;
+  };
+  roots.forEach(collectDescendantProducts);
   return roots;
 }
 
@@ -45,6 +53,7 @@ export const getStorefrontCatalog = cache(async () => {
     Product.find({ status: "published" }).sort({ createdAt: -1 }).lean(),
   ]);
   const categoryNames = new Map(categories.map((category) => [String(category._id), category.name]));
+  const categoryById = new Map(categories.map((category) => [String(category._id), category]));
   const products = documents.map((product) => {
     const image = product.images?.[0] || "";
     const kitOptions = product.type === "project"
@@ -65,14 +74,20 @@ export const getStorefrontCatalog = cache(async () => {
     const defaultKitOption = product.type === "project"
       ? kitOptions.find((option) => option.isDefault && option.enabled) || kitOptions.find((option) => option.enabled) || kitOptions[0]
       : null;
+    const category = categoryById.get(String(product.category || ""));
+    const subcategory = categoryById.get(String(product.subcategory || ""));
     return {
       id: product.slug,
       slug: product.slug,
       name: product.name,
       category: categoryNames.get(String(product.category)) || "Shop",
       categoryId: product.category ? String(product.category) : "",
-      categorySlug: categories.find((item) => String(item._id) === String(product.category))?.slug || "",
+      categorySlug: category?.slug || "",
+      subcategory: subcategory?.name || "",
+      subcategoryId: product.subcategory ? String(product.subcategory) : "",
+      subcategorySlug: subcategory?.slug || "",
       description: product.description || "",
+      specifications: formatSpecifications(product.specifications),
       image,
       images: product.images || [],
       sku: product.sku || "",
