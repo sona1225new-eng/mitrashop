@@ -7,6 +7,7 @@ import {
   getRecaptchaRecentChecks,
   INTEGRATION_PROVIDERS,
   encryptIntegrationSecret,
+  isIntegrationEncryptionKeyConfigured,
 } from "../../../../src/lib/integrations.js";
 import { revalidateStorefront } from "../../../../src/lib/revalidateStorefront.js";
 import { databaseError, readJson, validationError } from "../../../../src/lib/http.js";
@@ -77,7 +78,11 @@ export async function GET() {
       getIntegrationAdminView(),
       getRecaptchaRecentChecks(),
     ]);
-    return Response.json({ providers, recaptchaChecks });
+    return Response.json({
+      providers,
+      recaptchaChecks,
+      encryptionKeyAvailable: isIntegrationEncryptionKeyConfigured(),
+    });
   } catch (error) {
     return databaseError(error);
   }
@@ -104,6 +109,16 @@ export async function PUT(request) {
   for (const [field, rawValue] of Object.entries(parsed.data.values)) {
     const issue = validateIntegrationValue(parsed.data.provider, field, rawValue.trim());
     if (issue) return Response.json({ error: issue }, { status: 400 });
+  }
+  const secretNeedsEncryption = Object.entries(parsed.data.values).some(([fieldKey, rawValue]) => (
+    allowedFields.get(fieldKey).secret
+    && rawValue.trim()
+    && !parsed.data.clearFields.includes(fieldKey)
+  ));
+  if (secretNeedsEncryption && !isIntegrationEncryptionKeyConfigured()) {
+    return Response.json({
+      error: "Server पर encryption key सेट नहीं है. Set a valid INTEGRATION_ENCRYPTION_KEY.",
+    }, { status: 503 });
   }
 
   try {

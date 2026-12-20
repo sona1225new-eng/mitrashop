@@ -92,7 +92,12 @@ async function api(path, options = {}) {
     headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers },
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    const details = Array.isArray(result.details)
+      ? result.details.map((detail) => [detail.field, detail.message].filter(Boolean).join(": ")).join(" ")
+      : "";
+    throw new Error([result.error, details].filter(Boolean).join(" ") || `Request failed (${response.status}).`);
+  }
   return result;
 }
 
@@ -2574,7 +2579,9 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
   const [savingKey, setSavingKey] = useState("");
   const [testingKey, setTestingKey] = useState("");
   const [error, setError] = useState("");
+  const [encryptionKeyAvailable, setEncryptionKeyAvailable] = useState(false);
   const [dirtyProviderKeys, setDirtyProviderKeys] = useState([]);
+  const [savedProviders, setSavedProviders] = useState({});
 
   function markProviderDirty(providerKey) {
     onDirtyChange(true);
@@ -2583,6 +2590,7 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
 
   function updateProvider(providerKey, update) {
     markProviderDirty(providerKey);
+    setSavedProviders((current) => ({ ...current, [providerKey]: false }));
     setProviders((current) => current.map((item) => item.key === providerKey ? update(item) : item));
   }
 
@@ -2606,6 +2614,7 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
       const result = await api("/api/admin/integrations");
       applyProviders(result.providers);
       setRecentChecks(result.recaptchaChecks || []);
+      setEncryptionKeyAvailable(Boolean(result.encryptionKeyAvailable));
     } catch (loadError) {
       setError(loadError.message);
     } finally {
@@ -2616,8 +2625,18 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
   useEffect(() => { load(); }, []);
 
   async function save(provider, bulk = false) {
+    const secretNeedsEncryption = provider.fields.some((field) => (
+      field.secret
+      && values[provider.key]?.[field.key]?.trim()
+      && !clearFields[provider.key]?.[field.key]
+    ));
+    if (secretNeedsEncryption && !encryptionKeyAvailable) {
+      setError("Server पर encryption key सेट नहीं है. Save करने से पहले server पर valid INTEGRATION_ENCRYPTION_KEY सेट करें।");
+      return false;
+    }
     setSavingKey(provider.key);
     setError("");
+    setSavedProviders((current) => ({ ...current, [provider.key]: false }));
     try {
       const result = await api("/api/admin/integrations", {
         method: "PUT",
@@ -2644,6 +2663,7 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
       setReplaceSecret(false);
       setRecentChecks(result.recaptchaChecks || []);
       setTestResults((current) => ({ ...current, [provider.key]: null }));
+      setSavedProviders((current) => ({ ...current, [provider.key]: true }));
       if (!bulk) {
         const remainingDirtyKeys = dirtyProviderKeys.filter((key) => key !== provider.key);
         setDirtyProviderKeys(remainingDirtyKeys);
@@ -2708,12 +2728,21 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
       />
       {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
       <div className="integration-grid">
-        {displayedProviders.map((provider) => (
-          <section className="admin-panel integration-card" key={provider.key}>
+        {displayedProviders.map((provider) => {
+          const secretNeedsEncryption = provider.fields.some((field) => (
+            field.secret
+            && values[provider.key]?.[field.key]?.trim()
+            && !clearFields[provider.key]?.[field.key]
+          ));
+          return (
+            <section className="admin-panel integration-card" key={provider.key}>
             <div className="admin-panel__heading integration-card__heading">
-              <div><h3>{provider.label}</h3><p>{provider.description}</p></div>
-              <span className={`integration-status ${provider.configured ? provider.enabled ? "is-enabled" : "is-disabled" : "is-not-configured"}`}>
-                {provider.configured ? provider.enabled ? "Enabled" : "Disabled" : "Not configured"}
+              <div>
+                <h3>{provider.label}</h3><p>{provider.description}</p>
+                {provider.usesEnvironment && <small className="integration-environment-status">Using server environment</small>}
+              </div>
+              <span className={`integration-status ${provider.hasAnyValue ? provider.enabled ? "is-enabled" : "is-disabled" : "is-not-configured"}`}>
+                {provider.hasAnyValue ? provider.configured ? provider.enabled ? "Enabled" : "Disabled" : "Needs setup" : "Not configured"}
               </span>
             </div>
             <label className="integration-toggle">
@@ -2748,6 +2777,7 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
                     onChange={(event) => {
                       const value = event.target.value;
                       markProviderDirty(provider.key);
+                      setSavedProviders((current) => ({ ...current, [provider.key]: false }));
                       setValues((current) => ({
                         ...current,
                         [provider.key]: { ...current[provider.key], [field.key]: value },
@@ -2785,6 +2815,7 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
                         onChange={(event) => {
                           const clear = event.target.checked;
                           markProviderDirty(provider.key);
+                          setSavedProviders((current) => ({ ...current, [provider.key]: false }));
                           setClearFields((current) => ({
                             ...current,
                             [provider.key]: { ...current[provider.key], [field.key]: clear },
@@ -2804,6 +2835,11 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
                 </div>
               ))}
             </div>
+            {secretNeedsEncryption && !encryptionKeyAvailable && (
+              <p className="admin-notice admin-notice--error" role="alert">
+                Server पर encryption key सेट नहीं है. Save करने से पहले server पर valid INTEGRATION_ENCRYPTION_KEY सेट करें।
+              </p>
+            )}
             {mode === "recaptcha" && provider.key === "recaptcha" && (
               <div className="integration-fields">
                 <h4>Protected forms</h4>
@@ -2883,6 +2919,9 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
                 {testResults[provider.key].message}
               </p>
             )}
+            {savedProviders[provider.key] && (
+              <p className="integration-test-result is-success" role="status">Saved</p>
+            )}
             <div className="integration-card__actions">
               <button
                 type="button"
@@ -2904,8 +2943,9 @@ function IntegrationsPage({ notify, mode = "third-party", onDirtyChange = () => 
                 Last updated: {provider.updatedAt ? new Date(provider.updatedAt).toLocaleString() : "—"}
               </span>
             </div>
-          </section>
-        ))}
+            </section>
+          );
+        })}
       </div>
       {mode === "recaptcha" && <p className="integration-security-note">
         Set <code>INTEGRATION_ENCRYPTION_KEY</code> on the server before saving database secrets. Google Analytics and Search Console values remain compatible with existing SEO settings.

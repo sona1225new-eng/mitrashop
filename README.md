@@ -80,7 +80,7 @@ Required values in `.env.local` (never commit that file):
 | `MONGODB_DB` | Optional database name; defaults to `mitrashop` when blank or unset. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Initial admin account for `npm run seed`; password must be at least 12 characters. |
 | `ADMIN_JWT_SECRET` | At least 32 characters; signs admin/customer session cookies. |
-| `INTEGRATION_ENCRYPTION_KEY` | Base64url-encoded 32-byte key used to encrypt integration secrets stored in MongoDB. Keep the same value in local and Vercel environments; back it up securely and do not rotate it without re-encrypting stored secrets. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. |
+| `INTEGRATION_ENCRYPTION_KEY` | Base64url-encoded 32-byte key used to encrypt integration secrets stored in MongoDB (`INTEGRATIONS_ENCRYPTION_KEY` is also accepted). Keep the same value in local and Vercel environments; back it up securely and do not rotate it without re-encrypting stored secrets. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed admin image uploads and customer order-request photos (optional until uploads are used). |
 | `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | Optional reCAPTCHA fallback credentials. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Optional Resend fallback credentials. |

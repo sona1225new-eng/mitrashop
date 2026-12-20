@@ -4,6 +4,7 @@ import {
   decryptIntegrationSecret,
   encryptIntegrationSecret,
   getRecaptchaThreshold,
+  isIntegrationEncryptionKeyConfigured,
   isRecaptchaFormEnabled,
   RECAPTCHA_DEFAULT_SETTINGS,
   resolveIntegrationEnabled,
@@ -24,6 +25,27 @@ test("integration secrets are authenticated ciphertext and require the encryptio
   } finally {
     if (originalKey === undefined) delete process.env.INTEGRATION_ENCRYPTION_KEY;
     else process.env.INTEGRATION_ENCRYPTION_KEY = originalKey;
+  }
+});
+
+test("integration encryption key accepts either documented environment name", () => {
+  const originalKey = process.env.INTEGRATION_ENCRYPTION_KEY;
+  const originalKeys = process.env.INTEGRATIONS_ENCRYPTION_KEY;
+  delete process.env.INTEGRATION_ENCRYPTION_KEY;
+  delete process.env.INTEGRATIONS_ENCRYPTION_KEY;
+  try {
+    assert.equal(isIntegrationEncryptionKeyConfigured(), false);
+    assert.throws(
+      () => encryptIntegrationSecret("private-provider-secret"),
+      /Server पर encryption key सेट नहीं है/,
+    );
+    process.env.INTEGRATIONS_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString("base64url");
+    assert.equal(isIntegrationEncryptionKeyConfigured(), true);
+  } finally {
+    if (originalKey === undefined) delete process.env.INTEGRATION_ENCRYPTION_KEY;
+    else process.env.INTEGRATION_ENCRYPTION_KEY = originalKey;
+    if (originalKeys === undefined) delete process.env.INTEGRATIONS_ENCRYPTION_KEY;
+    else process.env.INTEGRATIONS_ENCRYPTION_KEY = originalKeys;
   }
 });
 

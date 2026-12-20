@@ -82,13 +82,22 @@ export const INTEGRATION_PROVIDERS = {
   },
 };
 
-function getEncryptionKey() {
-  const encoded = process.env.INTEGRATION_ENCRYPTION_KEY || "";
+function configuredEncryptionKey() {
+  return process.env.INTEGRATION_ENCRYPTION_KEY || process.env.INTEGRATIONS_ENCRYPTION_KEY || "";
+}
+
+export function isIntegrationEncryptionKeyConfigured() {
+  const encoded = configuredEncryptionKey();
   const key = Buffer.from(encoded, "base64url");
-  if (!encoded || key.length !== 32 || key.toString("base64url") !== encoded) {
-    throw new Error("INTEGRATION_ENCRYPTION_KEY must be a base64url-encoded 32-byte key.");
+  return Boolean(encoded && key.length === 32 && key.toString("base64url") === encoded);
+}
+
+function getEncryptionKey() {
+  const encoded = configuredEncryptionKey();
+  if (!isIntegrationEncryptionKeyConfigured()) {
+    throw new Error("Server पर encryption key सेट नहीं है. Set a valid INTEGRATION_ENCRYPTION_KEY.");
   }
-  return key;
+  return Buffer.from(encoded, "base64url");
 }
 
 export function encryptIntegrationSecret(value) {
@@ -190,6 +199,8 @@ function providerSettings(providerKey, integrationDocument, seoDocument) {
   const configured = definition.fields
     .filter((field) => field.required)
     .every((field) => Boolean(values[field.key]));
+  const hasAnyValue = Object.values(values).some(Boolean);
+  const usesEnvironment = Object.values(sources).includes("environment");
   const settings = providerKey === "recaptcha" ? recaptchaSettings(storedProvider) : undefined;
   return {
     key: providerKey,
@@ -197,9 +208,11 @@ function providerSettings(providerKey, integrationDocument, seoDocument) {
     description: definition.description,
     enabled: settings?.enabled ?? resolveIntegrationEnabled(storedProvider.enabled, definition.defaultEnabled, configured),
     configured,
+    hasAnyValue,
+    usesEnvironment,
     status: settings?.enabled === false || storedProvider.enabled === false
       ? "Disabled"
-      : configured ? "Configured" : "Needs setup",
+      : configured ? "Configured" : hasAnyValue ? "Needs setup" : "Not configured",
     values,
     sources,
     fields,
@@ -280,6 +293,8 @@ export async function getIntegrationAdminView() {
       description: provider.description,
       enabled: provider.enabled,
       configured: provider.configured,
+      hasAnyValue: provider.hasAnyValue,
+      usesEnvironment: provider.usesEnvironment,
       status: provider.status,
       fields: provider.fields,
       updatedAt: documents.integrationDocument?.providers?.[providerKey]?.updatedAt || null,

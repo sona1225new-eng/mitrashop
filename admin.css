@@ -2596,6 +2596,19 @@
   color: #24733b;
 }
 
+.integration-status.is-disabled {
+  border-color: #e8e2f0;
+  background: #f7f5fa;
+  color: #655b71;
+}
+
+.integration-environment-status {
+  display: block;
+  margin-top: 5px;
+  color: #655b71;
+  font-size: 11px;
+}
+
 .integration-toggle {
   display: flex;
   align-items: center;
