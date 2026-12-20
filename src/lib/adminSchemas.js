@@ -198,6 +198,8 @@ export const categorySchema = z.object({
   parent: z.union([z.string().trim().min(1), z.null()]).optional().default(null),
   image: z.string().trim().max(2048).default(""),
   description: optionalText,
+  metaTitle: z.string().trim().max(60).optional().default(""),
+  metaDescription: z.string().trim().max(160).optional().default(""),
   order: z.preprocess(
     (value) => value === "" || value === undefined || value === null ? 0 : Number(value),
     z.number().finite().int().min(0),

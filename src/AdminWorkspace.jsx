@@ -9,6 +9,7 @@ import { createDefaultSeoSettings, SEO_PAGE_DEFINITIONS } from "./lib/seoDefault
 import { slugifyProjectTitle } from "./lib/projectSlugs.js";
 import { getProjectFromPrice } from "./lib/projectKitOptions.js";
 import { getCategoryDepth, getCategoryRoot, resolveProductFormCategories } from "./lib/productTaxonomy.js";
+import { buildAdminCategoryRows, getAdminCategoryParentId, getAdminCategoryParentOptions } from "./lib/adminCategoryTree.js";
 import { formatSpecifications, normalizeSpecifications } from "./lib/productSpecifications.js";
 import { MediaPage, MediaPickerModal, uploadFilesToMediaLibrary } from "./components/AdminMediaPicker.jsx";
 import BackupRestorePanel from "./components/BackupRestorePanel.jsx";
@@ -532,37 +533,12 @@ const emptyProduct = (type = "product") => ({
     includes: [], enabled: true, isDefault: true, recommended: false,
   }] : [], featured: false, status: "draft", rating: 0, reviews: 0, badge: "",
 });
-const emptyCategory = () => ({ name: "", slug: "", parent: null, image: "", description: "", order: 0, active: true, status: "published" });
+const emptyCategory = () => ({ name: "", slug: "", parent: null, image: "", description: "", metaTitle: "", metaDescription: "", order: 0, active: true, status: "published" });
 const emptyArticle = () => ({
   title: "", slug: "", type: "blog", excerpt: "", content: "", coverImage: "",
   metaTitle: "", metaDescription: "", focusKeyword: "", shareImage: "", coverImageAlt: "",
   author: "", status: "draft",
 });
-
-function flattenCategories(categories) {
-  const nodes = categories.map((category) => ({ ...category, subcategories: [] }));
-  const nodesById = new Map(nodes.map((category) => [String(category._id), category]));
-  const roots = [];
-  nodes.forEach((category) => {
-    const parentId = category.parent?._id || category.parent;
-    const parent = parentId ? nodesById.get(String(parentId)) : null;
-    if (parent && parent !== category) parent.subcategories.push(category);
-    else roots.push(category);
-  });
-
-  const flattened = [];
-  const visited = new Set();
-  function visit(category, depth) {
-    const id = String(category._id);
-    if (visited.has(id)) return;
-    visited.add(id);
-    flattened.push({ ...category, depth, subcategoryCount: category.subcategories.length });
-    category.subcategories.forEach((subcategory) => visit(subcategory, depth + 1));
-  }
-  roots.forEach((category) => visit(category, 0));
-  nodes.forEach((category) => visit(category, 0));
-  return flattened;
-}
 
 function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
   const taxonomy = resolveProductFormCategories(item, categories);
@@ -886,14 +862,25 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
   );
 }
 
-function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
-  const [form, setForm] = useState(item ? {
-    ...item, parent: item.parent?._id || item.parent || null,
-  } : emptyCategory());
+function CategoryEditor({ item, initialParent, categories, onClose, onSaved, notify }) {
+  const [form, setForm] = useState(() => ({
+    ...emptyCategory(),
+    ...item,
+    parent: item ? getAdminCategoryParentId(item) || null : initialParent || null,
+    metaTitle: item?.metaTitle || "",
+    metaDescription: item?.metaDescription || "",
+  }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
-  function update(field, value) { setForm((current) => ({ ...current, [field]: value })); }
+  const parentOptions = getAdminCategoryParentOptions(categories, item);
+
+  function update(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => ({ ...current, [field]: "" }));
+  }
+
   async function uploadCategoryImage(file) {
     if (!file) return;
     setBusy(true);
@@ -908,52 +895,125 @@ function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
       setBusy(false);
     }
   }
-  async function saveCategory(targetStatus) {
-    const nextStatus = targetStatus || form.status || "published";
+
+  async function saveCategory(event) {
+    event.preventDefault();
     const payload = {
       ...form,
-      status: nextStatus,
-      active: nextStatus === "draft" ? false : Boolean(form.active),
+      parent: form.parent || null,
+      active: Boolean(form.active),
+      status: form.active ? "published" : form.status || "published",
       slug: (form.slug || "").trim() || slugify(form.name),
     };
     const parsed = categorySchema.safeParse(payload);
-    if (!parsed.success) { setError(parsed.error.issues[0]?.message || "Please correct the form."); return; }
-    setBusy(true); setError("");
+    if (!parsed.success) {
+      const nextErrors = {};
+      parsed.error.issues.forEach((issue) => {
+        const field = issue.path[0];
+        if (field && !nextErrors[field]) nextErrors[field] = issue.message;
+      });
+      setFieldErrors(nextErrors);
+      setError("Please correct the highlighted fields.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setFieldErrors({});
     try {
       await api(item ? `/api/admin/categories/${item._id}` : "/api/admin/categories", {
-        method: item ? "PATCH" : "POST", body: JSON.stringify(parsed.data),
+        method: item ? "PATCH" : "POST",
+        body: JSON.stringify(parsed.data),
       });
       notify(item ? "Category updated." : "Category created.", "success");
       onSaved();
-    } catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+    } catch (err) {
+      const message = err.message || "Category could not be saved.";
+      const field = /slug/i.test(message)
+        ? "slug"
+        : /parent|subcategory|descendant|hierarchy/i.test(message) ? "parent" : "";
+      if (field) {
+        setFieldErrors((current) => ({ ...current, [field]: message }));
+        setError("Please correct the highlighted fields.");
+      } else {
+        setError(message);
+      }
+    } finally {
+      setBusy(false);
+    }
   }
+
+  const imageUrl = form.image?.startsWith("http")
+    ? form.image
+    : form.image ? `https://images.unsplash.com/${form.image}?auto=format&fit=crop&w=120&q=80` : "";
+
   return (
-    <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <form className="admin-modal" onSubmit={(event) => { event.preventDefault(); saveCategory(form.status || "published"); }} noValidate>
-        <div className="admin-modal__heading"><div><span className="admin-eyebrow">CATALOG STRUCTURE</span><h2>{item ? "Edit category" : "Add category"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close">×</button></div>
+    <div className="admin-modal-backdrop admin-category-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+      <form className="admin-modal admin-category-editor" onSubmit={saveCategory} noValidate>
+        <div className="admin-modal__heading"><div><span className="admin-eyebrow">CATALOG STRUCTURE</span><h2>{item ? "Edit category" : initialParent ? "Add subcategory" : "Add category"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} disabled={busy} aria-label="Close">×</button></div>
         {error && <p className="admin-form-error" role="alert">{error}</p>}
-        <div className="admin-form-stack">
-          <label className="admin-field"><span>Name <span className="admin-req">*</span></span><input value={form.name} onChange={(event) => { update("name", event.target.value); if (!item) update("slug", slugify(event.target.value)); }} /></label>
-          <label className="admin-field"><span>Slug <span className="admin-opt">(optional)</span></span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} placeholder="Auto-generated from name" /></label>
-          <label className="admin-field"><span>Parent category <span className="admin-opt">(optional)</span></span><select value={form.parent || ""} onChange={(event) => update("parent", event.target.value || null)}><option value="">Top-level category</option>{categories.filter((category) => category._id !== item?._id).map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}</select><small>Subcategory बनाने के लिए यहाँ parent चुनो। खाली छोड़ोगे तो यह मुख्य category बनेगी।</small></label>
-          <div className="admin-field">
-            <span>Image <span className="admin-opt">(optional)</span></span>
-            <input value={form.image} onChange={(event) => update("image", event.target.value)} placeholder="photo-id or https://…" />
-            <div className="admin-upload-row" style={{ marginTop: 6 }}>
-              <label className="admin-upload-button">Upload new<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={busy} onChange={(event) => { event.target.files?.[0] && uploadCategoryImage(event.target.files[0]); event.currentTarget.value = ""; }} /></label>
-              <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => setMediaPickerOpen(true)}>Choose from Media</button>
+        <div className="admin-category-editor__body">
+          <section className="admin-category-form-section">
+            <h3>Basic</h3>
+            <div className="admin-form-grid">
+              <label className={`admin-field${fieldErrors.name ? " is-field-error" : ""}`}>
+                <span>Name <span className="admin-req">*</span></span>
+                <input value={form.name} aria-invalid={Boolean(fieldErrors.name)} aria-describedby={fieldErrors.name ? "category-name-error" : undefined} onChange={(event) => { update("name", event.target.value); if (!item) update("slug", slugify(event.target.value)); }} />
+                {fieldErrors.name && <small id="category-name-error" className="admin-category-field-error">{fieldErrors.name}</small>}
+              </label>
+              <label className={`admin-field${fieldErrors.slug ? " is-field-error" : ""}`}>
+                <span>Slug <span className="admin-opt">(optional)</span></span>
+                <input value={form.slug} aria-invalid={Boolean(fieldErrors.slug)} aria-describedby={fieldErrors.slug ? "category-slug-error" : undefined} onChange={(event) => update("slug", slugify(event.target.value))} placeholder="Auto-generated from name" />
+                {fieldErrors.slug && <small id="category-slug-error" className="admin-category-field-error">{fieldErrors.slug}</small>}
+              </label>
             </div>
-            {form.image && <div className="admin-image-list" style={{ marginTop: 6 }}><div><img src={form.image.startsWith("http") ? form.image : `https://images.unsplash.com/${form.image}?auto=format&fit=crop&w=120&q=80`} alt="" /><span>{form.image}</span><button type="button" onClick={() => update("image", "")} aria-label="Remove image">×</button></div></div>}
-          </div>
-          <label className="admin-field"><span>Description <span className="admin-opt">(optional)</span></span><textarea rows="3" value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
-          <label className="admin-field"><span>Order <span className="admin-opt">(optional)</span></span><input type="number" min="0" step="1" value={form.order} onChange={(event) => update("order", event.target.value)} /></label>
-          <label className="admin-check"><input type="checkbox" checked={Boolean(form.active)} onChange={(event) => update("active", event.target.checked)} /> Active on storefront</label>
+            <label className="admin-check"><input type="checkbox" checked={Boolean(form.active)} onChange={(event) => update("active", event.target.checked)} /> Active on storefront</label>
+          </section>
+          <section className="admin-category-form-section">
+            <h3>Parent &amp; image</h3>
+            <label className={`admin-field${fieldErrors.parent ? " is-field-error" : ""}`}>
+              <span>Parent category <span className="admin-opt">(optional)</span></span>
+              <select value={form.parent ?? ""} aria-invalid={Boolean(fieldErrors.parent)} aria-describedby={fieldErrors.parent ? "category-parent-error" : "category-parent-help"} onChange={(event) => update("parent", event.target.value || null)}>
+                <option value="">Top-level category</option>
+                {parentOptions.map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}
+              </select>
+              <small id="category-parent-help">Subcategory बनाने के लिए यहाँ parent चुनो। खाली छोड़ोगे तो मुख्य category बनेगी।</small>
+              {fieldErrors.parent && <small id="category-parent-error" className="admin-category-field-error">{fieldErrors.parent}</small>}
+            </label>
+            <div className={`admin-field${fieldErrors.image ? " is-field-error" : ""}`}>
+              <span>Image <span className="admin-opt">(optional)</span></span>
+              <input value={form.image || ""} aria-invalid={Boolean(fieldErrors.image)} onChange={(event) => update("image", event.target.value)} placeholder="Image URL or media ID" />
+              {fieldErrors.image && <small className="admin-category-field-error">{fieldErrors.image}</small>}
+              <div className="admin-upload-row" style={{ marginTop: 6 }}>
+                <label className="admin-upload-button">Upload new<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={busy} onChange={(event) => { event.target.files?.[0] && uploadCategoryImage(event.target.files[0]); event.currentTarget.value = ""; }} /></label>
+                <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => setMediaPickerOpen(true)}>Choose from Media</button>
+              </div>
+              {imageUrl && <div className="admin-category-image-preview"><img src={imageUrl} alt="Category preview" /><span>{form.image}</span><button type="button" onClick={() => update("image", "")} aria-label="Remove image">Remove</button></div>}
+            </div>
+          </section>
+          <section className="admin-category-form-section">
+            <h3>SEO &amp; description</h3>
+            <label className={`admin-field${fieldErrors.description ? " is-field-error" : ""}`}>
+              <span>Description <span className="admin-opt">(optional)</span></span>
+              <textarea rows="3" value={form.description || ""} aria-invalid={Boolean(fieldErrors.description)} onChange={(event) => update("description", event.target.value)} />
+              {fieldErrors.description && <small className="admin-category-field-error">{fieldErrors.description}</small>}
+            </label>
+            <div className="admin-form-grid">
+              <label className={`admin-field${fieldErrors.metaTitle ? " is-field-error" : ""}`}>
+                <span>Meta title <span className="admin-opt">(optional)</span></span>
+                <input maxLength="60" value={form.metaTitle || ""} aria-invalid={Boolean(fieldErrors.metaTitle)} onChange={(event) => update("metaTitle", event.target.value)} />
+                {fieldErrors.metaTitle && <small className="admin-category-field-error">{fieldErrors.metaTitle}</small>}
+              </label>
+              <label className={`admin-field${fieldErrors.metaDescription ? " is-field-error" : ""}`}>
+                <span>Meta description <span className="admin-opt">(optional)</span></span>
+                <textarea rows="2" maxLength="160" value={form.metaDescription || ""} aria-invalid={Boolean(fieldErrors.metaDescription)} onChange={(event) => update("metaDescription", event.target.value)} />
+                {fieldErrors.metaDescription && <small className="admin-category-field-error">{fieldErrors.metaDescription}</small>}
+              </label>
+            </div>
+          </section>
         </div>
-        <div className="admin-modal__actions">
-          <button type="button" className="admin-button admin-button--secondary" onClick={onClose}>Cancel</button>
-          <button type="button" className="admin-button admin-button--secondary" disabled={busy} onClick={() => saveCategory("draft")}>{busy ? "Saving…" : "Save draft"}</button>
-          <button type="button" className="admin-button admin-button--primary" disabled={busy} onClick={() => saveCategory("published")}>{busy ? "Publishing…" : "Publish"}</button>
+        <div className="admin-modal__actions admin-category-editor__actions">
+          <button type="button" className="admin-button admin-button--secondary" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="admin-button admin-button--primary" disabled={busy}>{busy ? "Saving…" : "Save category"}</button>
         </div>
       </form>
       <MediaPickerModal
@@ -1945,6 +2005,12 @@ function CategoriesPage({ notify }) {
   const [editor, setEditor] = useState(undefined);
   const [search, setSearch] = useState("");
   const [categoryType, setCategoryType] = useState("all");
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const [collapsedIds, setCollapsedIds] = useState(() => new Set());
+  const [deleteItem, setDeleteItem] = useState(null);
+  const [deleteDestination, setDeleteDestination] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
   async function load() {
     setLoading(true); setError("");
     try { setItems((await api("/api/admin/categories")).items); }
@@ -1952,56 +2018,241 @@ function CategoriesPage({ notify }) {
     finally { setLoading(false); }
   }
   useEffect(() => { load(); }, []);
-  async function remove(item) {
-    if (!window.confirm(`Delete category "${item.name}"?`)) return;
-    try { await api(`/api/admin/categories/${item._id}`, { method: "DELETE" }); notify("Category deleted.", "success"); load(); }
-    catch (err) { notify(err.message, "error"); }
+  const rows = useMemo(() => buildAdminCategoryRows(items), [items]);
+  const topLevelCategories = useMemo(() => rows.filter((item) => item.depth === 0), [rows]);
+  const query = search.trim().toLowerCase();
+  const filteredIds = useMemo(() => new Set(rows.filter((item) => {
+    const isHidden = !item.active || item.status === "draft";
+    if (categoryType === "top-level" && item.depth !== 0) return false;
+    if (categoryType === "subcategories" && item.depth === 0) return false;
+    if (categoryType === "hidden" && !isHidden) return false;
+    return !query || [item.name, item.slug, item.parent?.name].some((value) => String(value || "").toLowerCase().includes(query));
+  }).map((item) => String(item._id))), [rows, categoryType, query]);
+  const autoExpand = Boolean(query) || categoryType === "subcategories" || categoryType === "hidden";
+  useEffect(() => {
+    setCollapsedIds(new Set());
+  }, [query, categoryType]);
+  const visibleCategories = [];
+  topLevelCategories.forEach((parent) => {
+    const children = rows.filter((item) => getAdminCategoryParentId(item) === String(parent._id));
+    const visibleChildren = children.filter((item) => filteredIds.has(String(item._id)));
+    const parentMatches = filteredIds.has(String(parent._id));
+    if (!parentMatches && !visibleChildren.length) return;
+    visibleCategories.push(parent);
+    const expanded = autoExpand ? !collapsedIds.has(String(parent._id)) : expandedIds.has(String(parent._id));
+    if (children.length && expanded) {
+      visibleCategories.push(...visibleChildren);
+    }
+  });
+  rows.filter((item) => item.depth > 1 && filteredIds.has(String(item._id))).forEach((item) => visibleCategories.push(item));
+
+  function openEditor(item = null, initialParent = null) {
+    setEditor({ item, initialParent });
   }
-  async function copyCategoryId(item) {
-    if (!navigator.clipboard?.writeText) {
-      notify("Clipboard access is unavailable. Select and copy the category ID.", "error");
+
+  function toggleExpanded(item) {
+    const id = String(item._id);
+    if (autoExpand) {
+      setCollapsedIds((current) => {
+        const next = new Set(current);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
       return;
     }
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function getSiblingCategories(item) {
+    const parentId = getAdminCategoryParentId(item);
+    return items
+      .filter((entry) => getAdminCategoryParentId(entry) === parentId)
+      .sort((left, right) => (Number(left.order) || 0) - (Number(right.order) || 0) || String(left.name).localeCompare(String(right.name)));
+  }
+
+  async function moveCategory(item, direction) {
+    const siblings = getSiblingCategories(item);
+    const currentIndex = siblings.findIndex((entry) => String(entry._id) === String(item._id));
+    const nextIndex = currentIndex + direction;
+    if (nextIndex < 0 || nextIndex >= siblings.length) return;
+    const [moving] = siblings.splice(currentIndex, 1);
+    siblings.splice(nextIndex, 0, moving);
     try {
-      await navigator.clipboard.writeText(String(item._id));
-      notify("Category ID copied.", "success");
-    } catch {
-      notify("Could not copy the category ID. Select and copy it manually.", "error");
+      await api("/api/admin/categories/reorder", {
+        method: "PATCH",
+        body: JSON.stringify({ categoryIds: siblings.map((entry) => String(entry._id)) }),
+      });
+      notify("Category order updated.", "success");
+      await load();
+    } catch (err) {
+      notify(err.message, "error");
     }
   }
-  const flat = useMemo(() => flattenCategories(items), [items]);
-  const visibleCategories = flat.filter((item) => {
-    const isSubcategory = Boolean(item.parent);
-    if (categoryType === "top-level" && isSubcategory) return false;
-    if (categoryType === "subcategories" && !isSubcategory) return false;
-    const query = search.trim().toLowerCase();
-    return !query || [item.name, item.slug, item.parent?.name].some((value) => String(value || "").toLowerCase().includes(query));
-  });
+
+  async function toggleVisibility(item) {
+    const active = !item.active || item.status === "draft";
+    try {
+      await api(`/api/admin/categories/${item._id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: item.name,
+          slug: item.slug,
+          parent: getAdminCategoryParentId(item) || null,
+          image: item.image || "",
+          description: item.description || "",
+          metaTitle: item.metaTitle || "",
+          metaDescription: item.metaDescription || "",
+          order: Number(item.order) || 0,
+          active,
+          status: active ? "published" : item.status || "published",
+        }),
+      });
+      notify(active ? "Category shown." : "Category hidden.", "success");
+      await load();
+    } catch (err) {
+      notify(err.message, "error");
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteItem) return;
+    const hasContents = Boolean(deleteItem.subcategoryCount || deleteItem.productCount);
+    if (hasContents && !deleteDestination) {
+      setDeleteError("Choose another top-level category before continuing.");
+      return;
+    }
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await api(`/api/admin/categories/${deleteItem._id}`, {
+        method: "DELETE",
+        body: JSON.stringify(deleteDestination ? { targetCategoryId: deleteDestination } : {}),
+      });
+      notify("Category deleted.", "success");
+      setDeleteItem(null);
+      setDeleteDestination("");
+      await load();
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const noProductsCount = items.filter((item) => Number(item.productCount || 0) === 0).length;
+  const summary = [
+    ["Total categories", items.length, "All catalog categories", "▦"],
+    ["Top-level", topLevelCategories.length, "Main categories", "▤"],
+    ["Subcategories", items.length - topLevelCategories.length, "Nested one level", "⌞"],
+    ["Without products", noProductsCount, "No linked products", "◌"],
+  ];
+
   return (
-    <>
-      <SectionHeading title="Categories" description="Build the category tree and choose the order used by storefront tiles." action={<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>＋ Add category</button>} />
-      <section className="admin-panel">
+    <div className="admin-categories-page">
+      <SectionHeading title="Categories" description="Organize your catalog, category visibility, and dropdown order." action={<button className="admin-button admin-button--primary" type="button" onClick={() => openEditor()}>＋ Add category</button>} />
+      <section className="admin-category-summary" aria-label="Category summary">
+        {summary.map(([label, value, note, icon]) => <article className="admin-category-summary-card" key={label}>
+          <span aria-hidden="true">{icon}</span>
+          <div><small>{label}</small><strong>{loading ? "—" : value}</strong><em>{note}</em></div>
+        </article>)}
+      </section>
+      <section className="admin-panel admin-category-panel">
         <div className="admin-toolbar">
-          <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search category or parent…" /></label>
+          <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search category, slug, or parent…" /></label>
           <select aria-label="Filter categories" value={categoryType} onChange={(event) => setCategoryType(event.target.value)}>
-            <option value="all">All</option><option value="top-level">Top-level</option><option value="subcategories">Subcategories</option>
+            <option value="all">All categories</option><option value="top-level">Top-level</option><option value="subcategories">Subcategories</option><option value="hidden">Hidden</option>
           </select>
         </div>
-        {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading categories…</div> : <DataTable headers={["Category", "Slug", "Category ID", "Parent", "Order", "Visibility", "Actions"]} rows={visibleCategories.map((item) => <tr key={item._id}>
-          <td data-label="Category" style={{ paddingLeft: item.depth ? `${8 + item.depth * 16}px` : undefined }}>
-            <div className="admin-category-name">
-              {item.depth > 0 && <span className="admin-category-branch" aria-hidden="true">└</span>}
-              <strong>{item.name}</strong>
-              <span className={`admin-category-badge${item.parent ? " admin-category-badge--sub" : ""}`}>{item.parent ? "Subcategory" : "Top-level"}</span>
-            </div>
-            {(item.subcategoryCount > 0 || !item.parent) && <small className="admin-category-count">{item.subcategoryCount} {item.subcategoryCount === 1 ? "subcategory" : "subcategories"}</small>}
-          </td><td data-label="Slug"><code>{item.slug}</code></td><td data-label="Category ID"><div className="admin-row-actions"><code>{item._id}</code><button type="button" onClick={() => copyCategoryId(item)}>Copy ID</button></div></td><td data-label="Parent">{item.parent?.name || "—"}</td><td data-label="Order">{item.order}</td><td data-label="Visibility"><StatusPill status={item.active ? "active" : "inactive"} /></td>
-          <td data-label="Actions"><div className="admin-row-actions"><button type="button" onClick={() => setEditor(item)}>Edit</button><button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
-        </tr>)} emptyText="Add a category to start building the catalog." />}
+        {error && <div className="admin-notice admin-notice--error admin-category-error" role="alert"><span>{error}</span><button type="button" className="admin-button admin-button--secondary" onClick={load}>Try again</button></div>}
+        {loading ? <div className="admin-category-skeleton" aria-label="Loading categories">{[0, 1, 2, 3].map((row) => <div key={row}><i /><span /><span /><b /></div>)}</div>
+          : error ? null
+            : !items.length ? <EmptyState>Add your first category to start organizing the catalog.</EmptyState>
+              : !visibleCategories.length ? <EmptyState>No categories match this search or filter.</EmptyState>
+                : <div className="admin-category-table-wrap">
+                  <table className="admin-table admin-category-table">
+                    <thead><tr><th>Category</th><th>Parent</th><th>Products</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody>{visibleCategories.map((item) => {
+                      const isSubcategory = item.depth > 0;
+                      const parentId = getAdminCategoryParentId(item);
+                      const parent = items.find((entry) => String(entry._id) === parentId);
+                      const siblings = getSiblingCategories(item);
+                      const siblingIndex = siblings.findIndex((entry) => String(entry._id) === String(item._id));
+                      const canReorder = !query && categoryType === "all";
+                      const expanded = autoExpand ? !collapsedIds.has(String(item._id)) : expandedIds.has(String(item._id));
+                      const active = Boolean(item.active) && item.status !== "draft";
+                      const imageUrl = item.image?.startsWith("http")
+                        ? item.image
+                        : item.image ? `https://images.unsplash.com/${item.image}?auto=format&fit=crop&w=100&q=80` : "";
+                      return <tr key={item._id} className={isSubcategory ? "admin-category-row--sub" : ""}>
+                        <td data-label="Category">
+                          <div className={`admin-category-cell${isSubcategory ? " is-subcategory" : ""}`}>
+                            {isSubcategory
+                              ? <span className="admin-category-branch" aria-hidden="true">└</span>
+                              : item.subcategoryCount > 0
+                                ? <button type="button" className="admin-category-expand" aria-label={`${expanded ? "Collapse" : "Expand"} ${item.name}`} aria-expanded={expanded} onClick={() => toggleExpanded(item)}>{expanded ? "⌄" : "›"}</button>
+                                : <span className="admin-category-expand-placeholder" />}
+                            {imageUrl ? <img className="admin-category-thumb" src={imageUrl} alt="" /> : <span className="admin-category-thumb admin-category-thumb--empty" aria-hidden="true">▦</span>}
+                            <span className="admin-category-details">
+                              <strong>{item.name}</strong>
+                              <code>{item.slug}</code>
+                              <span className={`admin-category-badge${isSubcategory ? " admin-category-badge--sub" : ""}`}>{isSubcategory ? "Subcategory" : "Top-level"}</span>
+                              {!isSubcategory && item.subcategoryCount > 0 && <small>{item.subcategoryCount} {item.subcategoryCount === 1 ? "subcategory" : "subcategories"}</small>}
+                            </span>
+                          </div>
+                        </td>
+                        <td data-label="Parent">{parent?.name || "—"}</td>
+                        <td data-label="Products"><strong>{Number(item.productCount || 0).toLocaleString()}</strong></td>
+                        <td data-label="Status"><span className={`admin-category-status${active ? " is-active" : ""}`}>{active ? "Active" : "Hidden"}</span></td>
+                        <td data-label="Actions"><div className="admin-category-actions">
+                          <div className="admin-category-order-actions">
+                            <button type="button" disabled={!canReorder || siblingIndex <= 0} title="Move up" aria-label={`Move ${item.name} up`} onClick={() => moveCategory(item, -1)}>↑</button>
+                            <button type="button" disabled={!canReorder || siblingIndex === siblings.length - 1} title="Move down" aria-label={`Move ${item.name} down`} onClick={() => moveCategory(item, 1)}>↓</button>
+                          </div>
+                          <button type="button" onClick={() => openEditor(item)}>Edit</button>
+                          <button type="button" onClick={() => toggleVisibility(item)}>{active ? "Hide" : "Show"}</button>
+                          {!isSubcategory && <button type="button" onClick={() => openEditor(null, item._id)}>Add subcategory</button>}
+                          <button type="button" className="is-danger" onClick={() => { setDeleteItem(item); setDeleteDestination(""); setDeleteError(""); }}>Delete</button>
+                        </div></td>
+                      </tr>;
+                    })}</tbody>
+                  </table>
+                </div>}
       </section>
-      {editor !== undefined && <CategoryEditor item={editor} categories={items} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); load(); }} notify={notify} />}
-    </>
+      {editor !== undefined && <CategoryEditor item={editor.item} initialParent={editor.initialParent} categories={items} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); load(); }} notify={notify} />}
+      {deleteItem && <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !deleting && setDeleteItem(null)}>
+        <section className="admin-modal admin-category-delete" role="alertdialog" aria-modal="true" aria-labelledby="admin-category-delete-heading">
+          <div className="admin-modal__heading"><div><span className="admin-eyebrow">DELETE CATEGORY</span><h2 id="admin-category-delete-heading">Delete “{deleteItem.name}”?</h2></div><button type="button" className="admin-icon-button" disabled={deleting} onClick={() => setDeleteItem(null)} aria-label="Close">×</button></div>
+          <p>This action cannot be undone. Confirm what should happen to this category’s contents before deleting it.</p>
+          {(deleteItem.subcategoryCount > 0 || deleteItem.productCount > 0)
+            ? <div className="admin-category-delete-warning" role="note">
+              <strong>This category contains:</strong>
+              <ul>
+                <li>{deleteItem.subcategoryCount} {deleteItem.subcategoryCount === 1 ? "subcategory" : "subcategories"}</li>
+                <li>{Number(deleteItem.productCount || 0).toLocaleString()} {deleteItem.productCount === 1 ? "product" : "products"}</li>
+              </ul>
+              <label className="admin-field">Move contents to another top-level category
+                <select value={deleteDestination} onChange={(event) => { setDeleteDestination(event.target.value); setDeleteError(""); }}>
+                  <option value="">Choose a destination</option>
+                  {topLevelCategories.filter((category) => String(category._id) !== String(deleteItem._id)).map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}
+                </select>
+              </label>
+              {topLevelCategories.length < 2 && <small>Create another top-level category before deleting this one.</small>}
+            </div>
+            : <p className="admin-category-delete-warning">No subcategories or products are linked to this category.</p>}
+          {deleteError && <p className="admin-form-error" role="alert">{deleteError}</p>}
+          <div className="admin-modal__actions">
+            <button type="button" className="admin-button admin-button--secondary" disabled={deleting} onClick={() => setDeleteItem(null)}>Cancel</button>
+            <button type="button" className="admin-button admin-button--primary admin-category-delete-button" disabled={deleting || ((deleteItem.subcategoryCount > 0 || deleteItem.productCount > 0) && !deleteDestination)} onClick={confirmDelete}>{deleting ? "Deleting…" : "Delete category"}</button>
+          </div>
+        </section>
+      </div>}
+    </div>
   );
 }
 

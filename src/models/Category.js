@@ -6,6 +6,8 @@ const categorySchema = new mongoose.Schema({
   parent: { type: mongoose.Schema.Types.ObjectId, ref: "Category", default: null },
   image: { type: String, default: "" },
   description: { type: String, default: "" },
+  metaTitle: { type: String, default: "", trim: true, maxlength: 60 },
+  metaDescription: { type: String, default: "", trim: true, maxlength: 160 },
   aliases: { type: [String], default: [] },
   order: { type: Number, default: 0 },
   active: { type: Boolean, default: true },
