@@ -650,6 +650,37 @@
   font-weight: 800;
 }
 
+.admin-category-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-category-branch {
+  color: #a098a9;
+  font-weight: 700;
+}
+
+.admin-category-badge {
+  display: inline-flex;
+  padding: 3px 7px;
+  border: 1px solid #dcebe4;
+  border-radius: 20px;
+  background: #f1f8f4;
+  color: #26734d;
+  font-size: 9px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.admin-category-badge--sub {
+  border-color: #e8ddf8;
+  background: #f7f2ff;
+  color: #6526c7;
+}
+
 .admin-table td small {
   display: block;
   margin-top: 4px;

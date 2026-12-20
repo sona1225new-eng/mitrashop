@@ -56,7 +56,10 @@ export async function DELETE(request, context) {
       Product.exists({ $or: [{ category: id }, { subcategory: id }] }),
     ]);
     if (!item) return Response.json({ error: "Category not found." }, { status: 404 });
-    if (children || products) return Response.json({ error: "Move or delete its subcategories and products before deleting this category." }, { status: 409 });
+    if (children || products) {
+      const blockers = [children && "subcategories", products && "products"].filter(Boolean);
+      return Response.json({ error: `Cannot delete this category because it still has ${blockers.join(" and ")}. Move or delete them first.` }, { status: 409 });
+    }
     await item.deleteOne();
     revalidateStorefront();
     return Response.json({ ok: true });

@@ -539,12 +539,29 @@ const emptyArticle = () => ({
   author: "", status: "draft",
 });
 
-function flattenCategories(categories, depth = 0, result = []) {
-  categories.forEach((category) => {
-    result.push({ ...category, depth });
-    flattenCategories(category.subcategories || [], depth + 1, result);
+function flattenCategories(categories) {
+  const nodes = categories.map((category) => ({ ...category, subcategories: [] }));
+  const nodesById = new Map(nodes.map((category) => [String(category._id), category]));
+  const roots = [];
+  nodes.forEach((category) => {
+    const parentId = category.parent?._id || category.parent;
+    const parent = parentId ? nodesById.get(String(parentId)) : null;
+    if (parent && parent !== category) parent.subcategories.push(category);
+    else roots.push(category);
   });
-  return result;
+
+  const flattened = [];
+  const visited = new Set();
+  function visit(category, depth) {
+    const id = String(category._id);
+    if (visited.has(id)) return;
+    visited.add(id);
+    flattened.push({ ...category, depth, subcategoryCount: category.subcategories.length });
+    category.subcategories.forEach((subcategory) => visit(subcategory, depth + 1));
+  }
+  roots.forEach((category) => visit(category, 0));
+  nodes.forEach((category) => visit(category, 0));
+  return flattened;
 }
 
 function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
@@ -919,7 +936,7 @@ function CategoryEditor({ item, categories, onClose, onSaved, notify }) {
         <div className="admin-form-stack">
           <label className="admin-field"><span>Name <span className="admin-req">*</span></span><input value={form.name} onChange={(event) => { update("name", event.target.value); if (!item) update("slug", slugify(event.target.value)); }} /></label>
           <label className="admin-field"><span>Slug <span className="admin-opt">(optional)</span></span><input value={form.slug} onChange={(event) => update("slug", slugify(event.target.value))} placeholder="Auto-generated from name" /></label>
-          <label className="admin-field"><span>Parent category <span className="admin-opt">(optional)</span></span><select value={form.parent || ""} onChange={(event) => update("parent", event.target.value || null)}><option value="">Top-level category</option>{categories.filter((category) => category._id !== item?._id).map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}</select></label>
+          <label className="admin-field"><span>Parent category <span className="admin-opt">(optional)</span></span><select value={form.parent || ""} onChange={(event) => update("parent", event.target.value || null)}><option value="">Top-level category</option>{categories.filter((category) => category._id !== item?._id).map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}</select><small>Subcategory बनाने के लिए यहाँ parent चुनो। खाली छोड़ोगे तो यह मुख्य category बनेगी।</small></label>
           <div className="admin-field">
             <span>Image <span className="admin-opt">(optional)</span></span>
             <input value={form.image} onChange={(event) => update("image", event.target.value)} placeholder="photo-id or https://…" />
@@ -1926,6 +1943,8 @@ function CategoriesPage({ notify }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editor, setEditor] = useState(undefined);
+  const [search, setSearch] = useState("");
+  const [categoryType, setCategoryType] = useState("all");
   async function load() {
     setLoading(true); setError("");
     try { setItems((await api("/api/admin/categories")).items); }
@@ -1950,14 +1969,34 @@ function CategoriesPage({ notify }) {
       notify("Could not copy the category ID. Select and copy it manually.", "error");
     }
   }
-  const flat = flattenCategories(items);
+  const flat = useMemo(() => flattenCategories(items), [items]);
+  const visibleCategories = flat.filter((item) => {
+    const isSubcategory = Boolean(item.parent);
+    if (categoryType === "top-level" && isSubcategory) return false;
+    if (categoryType === "subcategories" && !isSubcategory) return false;
+    const query = search.trim().toLowerCase();
+    return !query || [item.name, item.slug, item.parent?.name].some((value) => String(value || "").toLowerCase().includes(query));
+  });
   return (
     <>
       <SectionHeading title="Categories" description="Build the category tree and choose the order used by storefront tiles." action={<button className="admin-button admin-button--primary" type="button" onClick={() => setEditor(null)}>＋ Add category</button>} />
       <section className="admin-panel">
+        <div className="admin-toolbar">
+          <label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search category or parent…" /></label>
+          <select aria-label="Filter categories" value={categoryType} onChange={(event) => setCategoryType(event.target.value)}>
+            <option value="all">All</option><option value="top-level">Top-level</option><option value="subcategories">Subcategories</option>
+          </select>
+        </div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading categories…</div> : <DataTable headers={["Category", "Slug", "Category ID", "Parent", "Order", "Visibility", "Actions"]} rows={flat.map((item) => <tr key={item._id}>
-          <td data-label="Category"><strong>{`${"— ".repeat(item.depth)}${item.name}`}</strong></td><td data-label="Slug"><code>{item.slug}</code></td><td data-label="Category ID"><div className="admin-row-actions"><code>{item._id}</code><button type="button" onClick={() => copyCategoryId(item)}>Copy ID</button></div></td><td data-label="Parent">{item.parent?.name || "Top level"}</td><td data-label="Order">{item.order}</td><td data-label="Visibility"><StatusPill status={item.active ? "active" : "inactive"} /></td>
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading categories…</div> : <DataTable headers={["Category", "Slug", "Category ID", "Parent", "Order", "Visibility", "Actions"]} rows={visibleCategories.map((item) => <tr key={item._id}>
+          <td data-label="Category" style={{ paddingLeft: item.depth ? `${8 + item.depth * 16}px` : undefined }}>
+            <div className="admin-category-name">
+              {item.depth > 0 && <span className="admin-category-branch" aria-hidden="true">└</span>}
+              <strong>{item.name}</strong>
+              <span className={`admin-category-badge${item.parent ? " admin-category-badge--sub" : ""}`}>{item.parent ? "Subcategory" : "Top-level"}</span>
+            </div>
+            {(item.subcategoryCount > 0 || !item.parent) && <small className="admin-category-count">{item.subcategoryCount} {item.subcategoryCount === 1 ? "subcategory" : "subcategories"}</small>}
+          </td><td data-label="Slug"><code>{item.slug}</code></td><td data-label="Category ID"><div className="admin-row-actions"><code>{item._id}</code><button type="button" onClick={() => copyCategoryId(item)}>Copy ID</button></div></td><td data-label="Parent">{item.parent?.name || "—"}</td><td data-label="Order">{item.order}</td><td data-label="Visibility"><StatusPill status={item.active ? "active" : "inactive"} /></td>
           <td data-label="Actions"><div className="admin-row-actions"><button type="button" onClick={() => setEditor(item)}>Edit</button><button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
         </tr>)} emptyText="Add a category to start building the catalog." />}
       </section>
