@@ -22,9 +22,12 @@ export async function PATCH(request, context) {
     await connectToDatabase();
     const { id } = await context.params;
     if (!mongoose.isValidObjectId(id)) return Response.json({ error: "Invalid product id." }, { status: 400 });
-    const existing = await Product.findById(id).select("slug type").lean();
+    const existing = await Product.findById(id).select("slug type category").lean();
     if (!existing) return Response.json({ error: "Product not found." }, { status: 404 });
-    const categoryError = await validateProductCategories(parsed.data.category, parsed.data.subcategory, Category);
+    const changingCategory = String(existing.category || "") !== String(parsed.data.category || "");
+    const categoryError = await validateProductCategories(parsed.data.category, parsed.data.subcategory, Category, {
+      disallowReadyMadeProjects: parsed.data.type === "product" && changingCategory,
+    });
     if (categoryError) return Response.json({ error: categoryError }, { status: 400 });
     const data = syncLegacyProjectFields({ ...parsed.data });
     if (data.type === "project") {

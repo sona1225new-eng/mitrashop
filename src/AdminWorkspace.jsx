@@ -581,10 +581,11 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [dragImageIndex, setDragImageIndex] = useState(null);
   const modalRef = useRef(null);
-  const parentCategories = categories.filter((category) => !category.parent);
+  const parentCategories = categories.filter((category) => !category.parent && (type !== "product" || category.slug !== "ready-made-projects"));
   const subcategoryOptions = form.category
     ? categories.filter((category) => String(category._id) !== form.category
-      && String(getCategoryRoot(category, categories)?._id || "") === form.category)
+      && String(getCategoryRoot(category, categories)?._id || "") === form.category
+      && (type !== "product" || getCategoryRoot(category, categories)?.slug !== "ready-made-projects"))
     : [];
 
   function update(field, value) {
@@ -1876,10 +1877,12 @@ function ProductsPage({ type, notify }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
-  const parentCategories = useMemo(() => categories.filter((entry) => !entry.parent), [categories]);
+  const parentCategories = useMemo(() => categories.filter((entry) => !entry.parent && (type !== "product" || entry.slug !== "ready-made-projects")), [categories, type]);
   const filterSubcategories = useMemo(() => category
-    ? categories.filter((entry) => String(entry._id) !== category && String(getCategoryRoot(entry, categories)?._id || "") === category)
-    : [], [categories, category]);
+    ? categories.filter((entry) => String(entry._id) !== category
+      && String(getCategoryRoot(entry, categories)?._id || "") === category
+      && (type !== "product" || getCategoryRoot(entry, categories)?.slug !== "ready-made-projects"))
+    : [], [categories, category, type]);
   return (
     <>
       <SectionHeading className={type === "product" ? "admin-product-section-heading" : ""} title={title} description={type === "project" ? "Manage the ready-to-build projects shown in the storefront." : "Manage your products, visibility, and inventory."} action={<div className="admin-product-actions">{type === "product" && <div className="admin-import-export" ref={importExportRef}>

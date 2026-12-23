@@ -42,7 +42,9 @@ export async function POST(request) {
   if (!parsed.success) return validationError(parsed.error);
   try {
     await connectToDatabase();
-    const categoryError = await validateProductCategories(parsed.data.category, parsed.data.subcategory, Category);
+    const categoryError = await validateProductCategories(parsed.data.category, parsed.data.subcategory, Category, {
+      disallowReadyMadeProjects: parsed.data.type === "product",
+    });
     if (categoryError) return Response.json({ error: categoryError }, { status: 400 });
     const data = syncLegacyProjectFields({ ...parsed.data });
     if (data.type === "project") {
