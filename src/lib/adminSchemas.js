@@ -57,6 +57,7 @@ export const adminLoginSchema = z.object({
 
 export const productSchema = z.object({
   name: z.string().trim().min(2, "Name is required.").max(180),
+  shortName: z.string().trim().max(60).optional().default(""),
   slug: z.string().trim().max(180).optional().default(""),
   description: optionalText,
   images: imageList,
@@ -156,6 +157,7 @@ export const productSchema = z.object({
 
 export const bulkImportRowSchema = z.object({
   name: z.string().trim().min(2).max(180),
+  shortName: z.string().trim().max(60).optional().default(""),
   slug: z.string().trim().min(2).max(180).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   categoryId: z.string().trim().max(64).optional().default(""),
   categoryName: z.string().trim().max(180).optional().default(""),

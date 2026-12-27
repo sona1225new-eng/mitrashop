@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { adminLoginSchema, articleSchema, categorySchema, productSchema, seoSettingsSchema } from "./lib/adminSchemas.js";
 import { createSampleCsv } from "./lib/csvParser.js";
@@ -15,7 +17,13 @@ import { MediaPage, MediaPickerModal, uploadFilesToMediaLibrary } from "./compon
 import BackupRestorePanel from "./components/BackupRestorePanel.jsx";
 import ClearDataPanel from "./components/ClearDataPanel.jsx";
 import HelpGuidePage from "./components/HelpGuidePage.jsx";
+import AdminConfirmModal from "./components/AdminConfirmModal.jsx";
 import { GETTING_STARTED_STEPS } from "./lib/adminHelpGuide.js";
+
+const HugeRichTextEditor = dynamic(() => import("./components/RichTextEditor.jsx"), {
+  ssr: false,
+  loading: () => <div className="admin-loading"><span className="admin-spinner" /> Loading editor…</div>,
+});
 
 const navigationGroups = [
   {
@@ -391,14 +399,127 @@ function getLowStockThreshold(item) {
   return Number.isFinite(item.lowStockThreshold) ? item.lowStockThreshold : 5;
 }
 
-function DataTable({ headers, rows, emptyText = "No records found." }) {
+function DataTable({ headers, rows, emptyText = "No records found.", tableClassName = "" }) {
   if (!rows.length) return <EmptyState>{emptyText}</EmptyState>;
   return (
     <div className="admin-table-wrap">
-      <table className="admin-table">
+      <table className={`admin-table ${tableClassName}`.trim()}>
         <thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead>
         <tbody>{rows}</tbody>
       </table>
+    </div>
+  );
+}
+
+function RowActionsMenu({ primaryLabel = "Edit", primaryHref = "", onPrimary, items = [] }) {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState({ top: 0, left: 0, flipUp: false });
+  const triggerRef = useRef(null);
+  const portalMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOutside = (event) => {
+      if (triggerRef.current?.contains(event.target)) return;
+      if (portalMenuRef.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const closeEsc = (event) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const closeScroll = () => setOpen(false);
+    document.addEventListener("mousedown", closeOutside);
+    window.addEventListener("keydown", closeEsc);
+    window.addEventListener("scroll", closeScroll, true);
+    window.addEventListener("resize", closeScroll);
+    return () => {
+      document.removeEventListener("mousedown", closeOutside);
+      window.removeEventListener("keydown", closeEsc);
+      window.removeEventListener("scroll", closeScroll, true);
+      window.removeEventListener("resize", closeScroll);
+    };
+  }, [open]);
+
+  function toggleMenu() {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const menuWidth = 178;
+      const estimatedHeight = items.length * 40 + 16;
+      const viewportPadding = 8;
+      const availableHeight = Math.max(0, window.innerHeight - viewportPadding * 2);
+      const menuHeight = Math.min(estimatedHeight, availableHeight);
+      const spaceBelow = window.innerHeight - rect.bottom - viewportPadding;
+      const spaceAbove = rect.top - viewportPadding;
+      const flipUp = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+      const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth));
+      const requestedTop = flipUp ? rect.top - menuHeight - 4 : rect.bottom + 4;
+      const top = Math.max(viewportPadding, Math.min(window.innerHeight - menuHeight - viewportPadding, requestedTop));
+      setCoords({ top, left, flipUp });
+    }
+    setOpen(true);
+  }
+
+  return (
+    <div className="admin-row-actions">
+      {primaryHref ? (
+        <a className="admin-row-edit-btn" href={primaryHref}>{primaryLabel}</a>
+      ) : (
+        <button className="admin-row-edit-btn" type="button" onClick={onPrimary}>{primaryLabel}</button>
+      )}
+      {items.length > 0 && (
+        <div className="admin-row-menu-wrap">
+          <button
+            ref={triggerRef}
+            type="button"
+            className="admin-row-more-btn"
+            aria-label="More actions"
+            aria-expanded={open}
+            onClick={toggleMenu}
+          >
+            ⋯
+          </button>
+          {open && typeof document !== "undefined" && createPortal(
+            <div
+              ref={portalMenuRef}
+              className="admin-row-menu admin-row-menu--portal"
+              role="menu"
+              style={{ top: `${coords.top}px`, left: `${coords.left}px` }}
+            >
+              {items.map((entry, idx) => (
+                entry.href ? (
+                  <a
+                    key={`${entry.label}-${idx}`}
+                    href={entry.href}
+                    target={entry.external ? "_blank" : undefined}
+                    rel={entry.external ? "noreferrer" : undefined}
+                    className={entry.danger ? "is-danger" : ""}
+                    onClick={() => setOpen(false)}
+                  >
+                    {entry.label}
+                  </a>
+                ) : (
+                  <button
+                    key={`${entry.label}-${idx}`}
+                    type="button"
+                    className={entry.danger ? "is-danger" : ""}
+                    onClick={() => {
+                      setOpen(false);
+                      entry.onClick?.();
+                    }}
+                  >
+                    {entry.label}
+                  </button>
+                )
+              ))}
+            </div>,
+            document.body,
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -524,7 +645,7 @@ function DashboardPage() {
 }
 
 const emptyProduct = (type = "product") => ({
-  name: "", slug: "", description: "", images: [], price: "", mrp: "", stock: "", lowStockThreshold: 5, sku: "",
+  name: "", shortName: "", slug: "", description: "", images: [], price: "", mrp: "", stock: "", lowStockThreshold: 5, sku: "",
   category: "", subcategory: "", brand: "", weight: "", tags: [], specifications: "",
   metaTitle: "", metaDescription: "", focusKeyword: "", shareImage: "",
   type, level: type === "project" ? "Beginner" : "",
@@ -749,6 +870,7 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
         {error && <p className="admin-form-error" role="alert">{error}</p>}
         <div className="admin-form-grid">
           <label className={`admin-field${invalidField === "name" ? " is-field-error" : ""}`}><span>Name <span className="admin-req">*</span></span><input data-field="name" value={form.name} onChange={(event) => updateName(event.target.value)} /></label>
+          <label className="admin-field"><span>Display name (short) <span className="admin-opt">(optional)</span></span><input maxLength="60" value={form.shortName || ""} onChange={(event) => update("shortName", event.target.value)} placeholder="Short card &amp; heading name" /><small>Leave empty to use the full name</small></label>
           <label className={`admin-field${invalidField === "slug" ? " is-field-error" : ""}`}><span>Slug <span className="admin-opt">(optional)</span></span><input data-field="slug" value={form.slug} onChange={(event) => updateSlug(event.target.value)} placeholder="Auto-generated from name" />{type === "project" && <small>Auto-generated from the title until edited. Changing it redirects the old project URL.</small>}</label>
           <label className={`admin-field${invalidField === "category" ? " is-field-error" : ""}`}><span>Category {form.status === "published" ? <span className="admin-req">*</span> : <span className="admin-opt">(required to publish)</span>}</span><select data-field="category" value={form.category} onChange={(event) => { update("category", event.target.value); update("subcategory", ""); }}><option value="">Select category</option>{parentCategories.map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}</select></label>
           <label className="admin-field"><span>Subcategory <span className="admin-opt">(optional)</span></span><select data-field="subcategory" value={form.subcategory} disabled={!subcategoryOptions.length} onChange={(event) => update("subcategory", event.target.value)}><option value="">Select subcategory</option>{subcategoryOptions.map((category) => <option key={category._id} value={category._id}>{`${"— ".repeat(Math.max(0, getCategoryDepth(category, categories) - 1))}${category.name}`}</option>)}</select></label>
@@ -797,7 +919,7 @@ function ProductEditor({ item, type, categories, onClose, onSaved, notify }) {
               <button type="button" className="admin-button admin-button--secondary admin-kit-add" onClick={addKitOption} disabled={form.kitOptions.length >= 6}>+ Add kit option</button>
             </div>
           </>}
-          <label className="admin-field admin-field--full"><span>Description <span className="admin-opt">(optional)</span></span><textarea rows="3" value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
+          <div className="admin-field admin-field--full"><span>Description <span className="admin-opt">(optional)</span></span><HugeRichTextEditor value={form.description || ""} onChange={(val) => update("description", val)} height={300} placeholder="Write product description…" autosaveId={`product-${item?._id || type}`} mediaFolder={type === "project" ? "Projects" : "Products"} /></div>
           <label className="admin-field admin-field--full"><span>Specifications <span className="admin-opt">(optional)</span></span><textarea rows="4" value={specsInput} onChange={(event) => setSpecsInput(event.target.value)} placeholder={"Operating Voltage (Logic Level): 5V\nFlash Memory: 4MB"} /><small>हर लाइन में एक specification लिखें</small></label>
           <div className="admin-field admin-field--full">
             <span className="admin-label">Images <span className="admin-opt">(optional · first image is main)</span></span>
@@ -1020,11 +1142,11 @@ function CategoryEditor({ item, initialParent, categories, onClose, onSaved, not
           </section>
           <section className="admin-category-form-section">
             <h3>SEO &amp; description</h3>
-            <label className={`admin-field${fieldErrors.description ? " is-field-error" : ""}`}>
+            <div className={`admin-field${fieldErrors.description ? " is-field-error" : ""}`}>
               <span>Description <span className="admin-opt">(optional)</span></span>
-              <textarea rows="3" value={form.description || ""} aria-invalid={Boolean(fieldErrors.description)} onChange={(event) => update("description", event.target.value)} />
+              <HugeRichTextEditor value={form.description || ""} onChange={(val) => update("description", val)} height={260} placeholder="Write category description…" autosaveId={`category-${item?._id || "new"}`} mediaFolder="Categories" />
               {fieldErrors.description && <small className="admin-category-field-error">{fieldErrors.description}</small>}
-            </label>
+            </div>
             <div className="admin-form-grid">
               <label className={`admin-field${fieldErrors.metaTitle ? " is-field-error" : ""}`}>
                 <span>Meta title <span className="admin-opt">(optional)</span></span>
@@ -1650,7 +1772,15 @@ export function AdminArticleEditor({ id = null }) {
                 setDirty(true);
               }} required />
             </label>
-            <RichTextEditor key={editorKey} initialContent={form.content} onChange={(content) => update("content", content)} onUploadingChange={setInlineImageUploading} />
+            <HugeRichTextEditor
+              key={editorKey}
+              value={form.content || ""}
+              onChange={(content) => update("content", content)}
+              height={460}
+              placeholder="Write your article or tutorial…"
+              autosaveId={`article-${articleId || "new"}`}
+              mediaFolder="Blogs"
+            />
             <details className="article-editor-details">
               <summary>Excerpt and publishing details</summary>
               <div className="article-editor-details__fields">
@@ -1776,6 +1906,8 @@ function ProductsPage({ type, notify }) {
   const [importExportOpen, setImportExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState("filtered");
   const [exporting, setExporting] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const importExportRef = useRef(null);
   const title = type === "project" ? "Ready-made projects" : "Products";
 
@@ -1812,24 +1944,36 @@ function ProductsPage({ type, notify }) {
     };
   }, [importExportOpen]);
 
-  async function remove(item) {
-    if (!window.confirm(`Delete "${item.name}"? This cannot be undone.`)) return;
-    try {
-      await api(`/api/admin/products/${item._id}`, { method: "DELETE" });
-      notify("Product deleted.", "success"); load();
-    } catch (err) { notify(err.message, "error"); }
+  function remove(item) {
+    setConfirmState({
+      title: `Delete "${item.name}"?`,
+      message: "This item will be permanently removed.",
+      confirmLabel: "Delete",
+      danger: true,
+      action: async () => {
+        await api(`/api/admin/products/${item._id}`, { method: "DELETE" });
+        notify("Product deleted.", "success");
+        load();
+      },
+    });
   }
-  async function toggleStatus(item) {
+  function toggleStatus(item) {
     const next = item.status === "published" ? "draft" : "published";
-    if (!window.confirm(`${next === "draft" ? "Hide" : "Publish"} "${item.name}"?`)) return;
-    try {
-      const images = item.images || [];
-      const taxonomy = resolveProductFormCategories(item, categories);
-      await api(`/api/admin/products/${item._id}`, { method: "PATCH", body: JSON.stringify({
-        ...item, ...taxonomy, images, status: next,
-      }) });
-      notify(`Product moved to ${next}.`, "success"); load();
-    } catch (err) { notify(err.message, "error"); }
+    setConfirmState({
+      title: `${next === "draft" ? "Make draft" : "Publish"} "${item.name}"?`,
+      message: next === "draft" ? "This item will be hidden from the storefront." : "This item will become visible on the storefront.",
+      confirmLabel: next === "draft" ? "Make draft" : "Publish",
+      danger: false,
+      action: async () => {
+        const images = item.images || [];
+        const taxonomy = resolveProductFormCategories(item, categories);
+        await api(`/api/admin/products/${item._id}`, { method: "PATCH", body: JSON.stringify({
+          ...item, ...taxonomy, images, status: next,
+        }) });
+        notify(`Product moved to ${next}.`, "success");
+        load();
+      },
+    });
   }
 
   async function exportCsv() {
@@ -1917,19 +2061,43 @@ function ProductsPage({ type, notify }) {
         <div className={`admin-toolbar${type === "product" ? " admin-products-toolbar" : ""}`}><label className="admin-search"><span>⌕</span><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder={`Search ${type === "project" ? "projects" : "products"}…`} /></label><select aria-label="Filter by category" value={category} onChange={(event) => { setPage(1); setCategory(event.target.value); setSubcategory(""); }}><option value="">All categories</option>{parentCategories.map((entry) => <option key={entry._id} value={entry._id}>{entry.name}</option>)}</select><select aria-label="Filter by subcategory" value={subcategory} disabled={!filterSubcategories.length} onChange={(event) => { setPage(1); setSubcategory(event.target.value); }}><option value="">All subcategories</option>{filterSubcategories.map((entry) => <option key={entry._id} value={entry._id}>{`${"— ".repeat(Math.max(0, getCategoryDepth(entry, categories) - 1))}${entry.name}`}</option>)}</select><select aria-label="Filter by status" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select>{type === "product" && <select aria-label="Sort by" value={sort} onChange={(event) => { setPage(1); setSort(event.target.value); }}><option value="newest">Sort by: Newest</option><option value="most_viewed">Sort by: Most viewed</option></select>}</div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
         {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading {title.toLowerCase()}…</div> : <DataTable headers={type === "product" ? ["Item", "Category", "Subcategory", "Price", "Stock", "Views", "Status", "Actions"] : ["Item", "Category", "Subcategory", "From", "Kit options", "Stock", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
-          <td data-label="Item"><div className="admin-product-cell">{item.images?.[0] && <img src={item.images[0].startsWith("http") ? item.images[0] : `https://images.unsplash.com/${item.images[0]}?auto=format&fit=crop&w=100&q=80`} alt="" />}<span><strong>{item.name}</strong><small>/{item.slug}</small></span></div></td>
+          <td data-label="Item"><div className="admin-product-cell">{item.images?.[0] ? <img src={item.images[0].startsWith("http") ? item.images[0] : `https://images.unsplash.com/${item.images[0]}?auto=format&fit=crop&w=120&q=80`} alt="" /> : <span className="admin-thumb-placeholder" aria-hidden="true">□</span>}<span><strong title={item.name}>{item.name}</strong><small title={`/${item.slug}`}>/{item.slug}</small></span></div></td>
           <td data-label="Category">{item.category?.name || "Unassigned"}</td><td data-label="Subcategory">{item.subcategory?.name || "—"}</td>{type === "project" ? <>
             <td data-label="From">{money(getProjectFromPrice(item))}</td>
             <td data-label="Kit options">{item.kitOptions?.length || 1}</td>
           </> : <td data-label="Price">{money(item.price)}{item.mrp && <small className="admin-subtext">MRP {money(item.mrp)}</small>}</td>}<td data-label="Stock">{type === "project" && item.kitOptions?.length
             ? (item.kitOptions.find((option) => option.isDefault && option.enabled) || item.kitOptions.find((option) => option.enabled))?.stock ?? "Unlimited"
             : item.stock}</td>{type === "product" && <td data-label="Views">{Number(item.views || 0).toLocaleString("en-IN")}</td>}<td data-label="Status"><StatusPill status={item.status} /></td>
-          <td data-label="Actions"><div className="admin-row-actions"><button type="button" onClick={() => setEditor(item)}>Edit</button><button type="button" onClick={() => toggleStatus(item)}>{item.status === "published" ? "Make draft" : "Publish"}</button><button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
-        </tr>)} emptyText={`No ${title.toLowerCase()} match those filters.`} />}
+          <td data-label="Actions"><RowActionsMenu onPrimary={() => setEditor(item)} items={[
+            { label: item.status === "published" ? "Make draft" : "Publish", onClick: () => toggleStatus(item) },
+            { label: "Delete", danger: true, onClick: () => remove(item) },
+          ]} /></td>
+        </tr>)} emptyText={`No ${title.toLowerCase()} match those filters.`} tableClassName="admin-table--listing admin-table--catalog" />}
         {!loading && pages > 1 && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {editor !== undefined && <ProductEditor item={editor} type={type} categories={categories} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); load(); }} notify={notify} />}
       {bulkImportOpen && <ProductBulkImportModal categories={categories} onClose={() => setBulkImportOpen(false)} onComplete={load} onDownloadSample={downloadSample} />}
+      <AdminConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={Boolean(confirmState?.danger)}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setConfirmState(null)}
+        onConfirm={async () => {
+          if (!confirmState?.action) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+            setConfirmState(null);
+          } catch (err) {
+            notify(err.message, "error");
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
     </>
   );
 }
@@ -2205,7 +2373,7 @@ function CategoriesPage({ notify }) {
             : !items.length ? <EmptyState>Add your first category to start organizing the catalog.</EmptyState>
               : !visibleCategories.length ? <EmptyState>No categories match this search or filter.</EmptyState>
                 : <div className="admin-category-table-wrap">
-                  <table className="admin-table admin-category-table">
+                  <table className="admin-table admin-table--listing admin-category-table">
                     <thead><tr><th>Category</th><th>Parent</th><th>Products</th><th>Status</th><th>Actions</th></tr></thead>
                     <tbody>{visibleCategories.map((item) => {
                       const isSubcategory = item.depth > 0;
@@ -2229,8 +2397,8 @@ function CategoriesPage({ notify }) {
                                 : <span className="admin-category-expand-placeholder" />}
                             {imageUrl ? <img className="admin-category-thumb" src={imageUrl} alt="" /> : <span className="admin-category-thumb admin-category-thumb--empty" aria-hidden="true">▦</span>}
                             <span className="admin-category-details">
-                              <strong>{item.name}</strong>
-                              <code>{item.slug}</code>
+                              <strong title={item.name}>{item.name}</strong>
+                              <code title={`/${item.slug}`}>{item.slug}</code>
                               <span className={`admin-category-badge${isSubcategory ? " admin-category-badge--sub" : ""}`}>{isSubcategory ? "Subcategory" : "Top-level"}</span>
                               {!isSubcategory && item.subcategoryCount > 0 && <small>{item.subcategoryCount} {item.subcategoryCount === 1 ? "subcategory" : "subcategories"}</small>}
                             </span>
@@ -2244,10 +2412,11 @@ function CategoriesPage({ notify }) {
                             <button type="button" disabled={!canReorder || siblingIndex <= 0} title="Move up" aria-label={`Move ${item.name} up`} onClick={() => moveCategory(item, -1)}>↑</button>
                             <button type="button" disabled={!canReorder || siblingIndex === siblings.length - 1} title="Move down" aria-label={`Move ${item.name} down`} onClick={() => moveCategory(item, 1)}>↓</button>
                           </div>
-                          <button type="button" onClick={() => openEditor(item)}>Edit</button>
-                          <button type="button" onClick={() => toggleVisibility(item)}>{active ? "Hide" : "Show"}</button>
-                          {!isSubcategory && <button type="button" onClick={() => openEditor(null, item._id)}>Add subcategory</button>}
-                          <button type="button" className="is-danger" onClick={() => { setDeleteItem(item); setDeleteDestination(""); setDeleteError(""); }}>Delete</button>
+                          <RowActionsMenu onPrimary={() => openEditor(item)} items={[
+                            { label: active ? "Hide" : "Show", onClick: () => toggleVisibility(item) },
+                            ...(!isSubcategory ? [{ label: "Add subcategory", onClick: () => openEditor(null, item._id) }] : []),
+                            { label: "Delete", danger: true, onClick: () => { setDeleteItem(item); setDeleteDestination(""); setDeleteError(""); } },
+                          ]} />
                         </div></td>
                       </tr>;
                     })}</tbody>
@@ -2295,6 +2464,8 @@ function ArticlesPage({ notify }) {
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   async function load() {
     setLoading(true); setError("");
     try {
@@ -2305,20 +2476,32 @@ function ArticlesPage({ notify }) {
     finally { setLoading(false); }
   }
   useEffect(() => { load(); }, [page, search, type, status]);
-  async function remove(item) {
-    if (!window.confirm(`Delete "${item.title}"? This cannot be undone.`)) return;
-    try {
-      await api(`/api/admin/articles/${item._id}`, { method: "DELETE" });
-      notify("Article deleted.", "success"); load();
-    } catch (err) { notify(err.message, "error"); }
+  function remove(item) {
+    setConfirmState({
+      title: `Delete "${item.title}"?`,
+      message: "This article will be permanently deleted.",
+      confirmLabel: "Delete",
+      danger: true,
+      action: async () => {
+        await api(`/api/admin/articles/${item._id}`, { method: "DELETE" });
+        notify("Article deleted.", "success");
+        load();
+      },
+    });
   }
-  async function toggleStatus(item) {
+  function toggleStatus(item) {
     const next = item.status === "published" ? "draft" : "published";
-    if (!window.confirm(`${next === "draft" ? "Unpublish" : "Publish"} "${item.title}"?`)) return;
-    try {
-      await api(`/api/admin/articles/${item._id}`, { method: "PATCH", body: JSON.stringify({ ...item, status: next }) });
-      notify(`Article moved to ${next}.`, "success"); load();
-    } catch (err) { notify(err.message, "error"); }
+    setConfirmState({
+      title: `${next === "draft" ? "Make draft" : "Publish"} "${item.title}"?`,
+      message: next === "draft" ? "This article will be hidden from the blog." : "This article will be published to the blog.",
+      confirmLabel: next === "draft" ? "Make draft" : "Publish",
+      danger: false,
+      action: async () => {
+        await api(`/api/admin/articles/${item._id}`, { method: "PATCH", body: JSON.stringify({ ...item, status: next }) });
+        notify(`Article moved to ${next}.`, "success");
+        load();
+      },
+    });
   }
   return (
     <>
@@ -2331,14 +2514,39 @@ function ArticlesPage({ notify }) {
         </div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
         {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading articles…</div> : <DataTable headers={["Article", "Type", "Updated", "Status", "Actions"]} rows={items.map((item) => <tr key={item._id}>
-          <td data-label="Article"><strong>{item.title}</strong><small>/{item.slug}</small></td>
+          <td data-label="Article"><strong title={item.title}>{item.title}</strong><small title={`/${item.slug}`}>/{item.slug}</small></td>
           <td data-label="Type">{item.type === "tutorial" ? "Tutorial" : "Blog"}</td>
           <td data-label="Updated">{dateText(item.updatedAt)}</td>
           <td data-label="Status"><StatusPill status={item.status} /></td>
-          <td data-label="Actions"><div className="admin-row-actions"><a href={`/admin/articles/${item._id}/edit`}>Edit</a><button type="button" onClick={() => toggleStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button>{item.status === "published" && <a href={`/blog/${item.slug}`} target="_blank" rel="noreferrer">View</a>}<button className="is-danger" type="button" onClick={() => remove(item)}>Delete</button></div></td>
-        </tr>)} emptyText="Create a blog or tutorial to get started." />}
+          <td data-label="Actions"><RowActionsMenu primaryHref={`/admin/articles/${item._id}/edit`} items={[
+            { label: item.status === "published" ? "Make draft" : "Publish", onClick: () => toggleStatus(item) },
+            ...(item.status === "published" ? [{ label: "View", href: `/blog/${item.slug}`, external: true }] : []),
+            { label: "Delete", danger: true, onClick: () => remove(item) },
+          ]} /></td>
+        </tr>)} emptyText="Create a blog or tutorial to get started." tableClassName="admin-table--listing admin-table--articles" />}
         {!loading && pages > 1 && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
+      <AdminConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={Boolean(confirmState?.danger)}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setConfirmState(null)}
+        onConfirm={async () => {
+          if (!confirmState?.action) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+            setConfirmState(null);
+          } catch (err) {
+            notify(err.message, "error");
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
     </>
   );
 }
@@ -2354,12 +2562,16 @@ function OrdersPage({ notify }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [total, setTotal] = useState(0);
   const [sort, setSort] = useState("createdAt");
   const [direction, setDirection] = useState("desc");
   const [selectedIds, setSelectedIds] = useState([]);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [pendingStatusChange, setPendingStatusChange] = useState(null);
+  const [statusBusy, setStatusBusy] = useState(false);
   const [searchReady, setSearchReady] = useState(false);
   async function load() {
     setLoading(true); setError("");
@@ -2422,21 +2634,26 @@ function OrdersPage({ notify }) {
     }
   }
 
-  async function changeStatus(order, nextStatus) {
-    if (!window.confirm(`Change order ${order.orderId} to "${nextStatus}"?`)) return;
-    let note = `Status changed to ${nextStatus}`;
-    if (nextStatus === "Cancelled") {
-      const reason = window.prompt("Cancellation reason (required):");
-      if (!reason?.trim() || reason.trim().length < 3) {
-        notify("A cancellation reason is required.", "error");
-        return;
-      }
-      note = reason.trim();
-    }
+  function changeStatus(order, nextStatus) {
+    setPendingStatusChange({ order, nextStatus });
+  }
+
+  async function confirmOrderStatusChange(reason) {
+    if (!pendingStatusChange) return;
+    const { order, nextStatus } = pendingStatusChange;
+    const note = nextStatus === "Cancelled" ? reason : `Status changed to ${nextStatus}`;
+    setStatusBusy(true);
     try {
       const { item } = await api(`/api/admin/orders/${order._id}`, { method: "PATCH", body: JSON.stringify({ status: nextStatus, note }) });
-      setSelected(item); notify("Order status updated.", "success"); load();
-    } catch (err) { notify(err.message, "error"); }
+      setSelected(item);
+      setPendingStatusChange(null);
+      notify("Order status updated.", "success");
+      load();
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setStatusBusy(false);
+    }
   }
   async function changeRequestStatus(order, orderRequest, nextStatus) {
     let note = `Status changed to ${nextStatus}`;
@@ -2478,7 +2695,7 @@ function OrdersPage({ notify }) {
         {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading orders…</div> : <DataTable headers={["Select", "Order", "Customer", "Placed", "Total", "Status", "Details"]} rows={items.map((order) => <tr key={order._id}>
           <td data-label="Select"><input type="checkbox" aria-label={`Select order ${order.orderId}`} checked={selectedIds.includes(order._id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, order._id])] : current.filter((id) => id !== order._id))} /></td>
           <td data-label="Order"><strong>#{order.orderId}</strong></td><td data-label="Customer"><span>{order.customer?.fullName}</span><small>{order.customer?.email}</small></td><td data-label="Placed">{dateText(order.createdAt)}</td><td data-label="Total">{money(order.total)}</td><td data-label="Status"><StatusPill status={order.status} /></td><td data-label="Details"><div className="admin-row-actions"><button className="admin-inline-button" type="button" onClick={() => setSelected(order)}>View order</button><button className="is-danger" type="button" aria-label={`Delete order ${order.orderId}`} onClick={() => requestDelete([order])}><TrashIcon /> Delete</button></div></td>
-        </tr>)} emptyText="Orders will appear here after customers check out." />}
+        </tr>)} emptyText="Orders will appear here after customers check out." tableClassName="admin-table--listing admin-table--orders" />}
         {!loading && <div className="admin-pagination"><span>{total} order{total === 1 ? "" : "s"} · Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {selected && <OrderDetails order={selected} onClose={() => setSelected(null)} onDelete={() => requestDelete([selected])} onStatusChange={changeStatus} onRequestStatusChange={changeRequestStatus} />}
@@ -2486,9 +2703,22 @@ function OrdersPage({ notify }) {
         <section className="admin-modal" role="alertdialog" aria-modal="true" aria-labelledby="admin-delete-order-heading" aria-describedby="admin-delete-order-description">
           <div className="admin-modal__heading"><div><span className="admin-eyebrow">DELETE ORDER</span><h2 id="admin-delete-order-heading">Confirm deletion</h2></div></div>
           <p id="admin-delete-order-description">{pendingDelete.length === 1 ? "Delete this order permanently? This cannot be undone." : `Delete these ${pendingDelete.length} orders permanently? This cannot be undone.`}</p>
-          <div className="admin-modal__actions"><button className="admin-button admin-button--secondary" type="button" disabled={deleting} onClick={() => setPendingDelete(null)}>Cancel</button><button className="admin-button admin-button--primary" type="button" disabled={deleting} onClick={confirmDelete}>{deleting ? "Deleting…" : "Delete"}</button></div>
+          <div className="admin-modal__actions"><button className="admin-button admin-button--secondary" type="button" disabled={deleting} onClick={() => setPendingDelete(null)}>Cancel</button><button className="admin-button admin-button--danger" type="button" disabled={deleting} onClick={confirmDelete}>{deleting ? "Deleting…" : "Delete"}</button></div>
         </section>
       </div>}
+      <AdminConfirmModal
+        open={Boolean(pendingStatusChange)}
+        title={pendingStatusChange ? `Change order ${pendingStatusChange.order.orderId} to "${pendingStatusChange.nextStatus}"?` : ""}
+        message={pendingStatusChange?.nextStatus === "Cancelled" ? "Enter a short cancellation reason below." : "Customer will be notified of this status update."}
+        confirmLabel={pendingStatusChange?.nextStatus === "Cancelled" ? "Cancel order" : "Confirm"}
+        danger={pendingStatusChange?.nextStatus === "Cancelled"}
+        requireReason={pendingStatusChange?.nextStatus === "Cancelled"}
+        reasonLabel="Cancellation reason"
+        reasonPlaceholder="e.g. Out of stock or customer requested"
+        busy={statusBusy}
+        onCancel={() => !statusBusy && setPendingStatusChange(null)}
+        onConfirm={confirmOrderStatusChange}
+      />
     </>
   );
 }
@@ -2572,6 +2802,8 @@ function CustomersPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [total, setTotal] = useState(0);
   const [sort, setSort] = useState("newest");
   const [selected, setSelected] = useState(null);
@@ -2621,10 +2853,10 @@ function CustomersPage() {
         </div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
         {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading customers…</div> : <DataTable headers={["Customer", "Mobile", "Joined", "Total orders", "Total spent", "Details"]} rows={items.map((customer) => <tr key={customer._id} role="button" tabIndex={0} aria-label={`View orders for ${customer.fullName}`} onClick={() => openCustomerOrders(customer)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openCustomerOrders(customer); } }}>
-          <td data-label="Customer"><strong>{customer.fullName}</strong><small>{customer.email}</small>{customer.isTopCustomer && <span className="admin-top-customer">Top customer</span>}</td>
+          <td data-label="Customer"><strong title={customer.fullName}>{customer.fullName}</strong><small title={customer.email}>{customer.email}</small>{customer.isTopCustomer && <span className="admin-top-customer">Top customer</span>}</td>
           <td data-label="Mobile">{customer.mobile || "—"}</td><td data-label="Joined">{dateText(customer.createdAt)}</td><td data-label="Total orders">{customer.ordersCount}</td><td data-label="Total spent">{money(customer.lifetimeSpend)}</td>
           <td data-label="Details"><button className="admin-inline-button" type="button" onClick={(event) => { event.stopPropagation(); openCustomerOrders(customer); }}>View orders</button></td>
-        </tr>)} emptyText="No customers found." />}
+        </tr>)} emptyText="No customers found." tableClassName="admin-table--listing admin-table--customers" />}
         {!loading && <div className="admin-pagination"><span>{total} customer{total === 1 ? "" : "s"} · Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {profileLoading && <div className="admin-loading"><span className="admin-spinner" /> Loading customer…</div>}
@@ -2666,6 +2898,8 @@ function InventoryPage({ notify }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [editing, setEditing] = useState(null);
 
   useEffect(() => {
@@ -2710,7 +2944,7 @@ function InventoryPage({ notify }) {
           </div>
         </div>
         {error && <p className="admin-notice admin-notice--error" role="alert">{error}</p>}
-        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading inventory…</div> : <DataTable headers={["Product", "Stock", "Threshold", "Status", "Action"]} rows={items.map((item) => <tr key={item._id}><td data-label="Product"><strong>{item.name}</strong><small>/{item.slug}</small></td><td data-label="Stock">{item.stock}</td><td data-label="Threshold">{getLowStockThreshold(item)}</td><td data-label="Status"><StatusPill status={item.stock === 0 ? "Out of stock" : item.stock <= getLowStockThreshold(item) ? "Low stock" : "In stock"} /></td><td data-label="Action"><button className="admin-inline-button" type="button" onClick={() => setEditing(item)}>Update stock</button></td></tr>)} emptyText="No inventory matches these filters." />}
+        {loading ? <div className="admin-loading"><span className="admin-spinner" /> Loading inventory…</div> : <DataTable headers={["Product", "Stock", "Threshold", "Status", "Action"]} rows={items.map((item) => <tr key={item._id}><td data-label="Product"><strong title={item.name}>{item.name}</strong><small title={`/${item.slug}`}>/{item.slug}</small></td><td data-label="Stock">{item.stock}</td><td data-label="Threshold">{getLowStockThreshold(item)}</td><td data-label="Status"><StatusPill status={item.stock === 0 ? "Out of stock" : item.stock <= getLowStockThreshold(item) ? "Low stock" : "In stock"} /></td><td data-label="Action"><button className="admin-inline-button" type="button" onClick={() => setEditing(item)}>Update stock</button></td></tr>)} emptyText="No inventory matches these filters." tableClassName="admin-table--listing admin-table--inventory" />}
         {!loading && <div className="admin-pagination"><span>Page {page} of {pages}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
       {editing && <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setEditing(null)}><form className="admin-modal" onSubmit={saveAdjustment}><div className="admin-modal__heading"><div><span className="admin-eyebrow">STOCK ADJUSTMENT</span><h2>{editing.name}</h2></div><button type="button" className="admin-icon-button" onClick={() => setEditing(null)} aria-label="Close">×</button></div><div className="admin-form-stack"><label className="admin-field">New quantity<input name="quantity" type="number" min="0" max="1000000" step="1" defaultValue={editing.stock} required /></label><label className="admin-field">Reason<input name="reason" minLength="3" maxLength="300" placeholder="Received shipment or inventory correction" required /></label></div><div className="admin-modal__actions"><button type="button" className="admin-button admin-button--secondary" onClick={() => setEditing(null)}>Cancel</button><button type="submit" className="admin-button admin-button--primary">Save adjustment</button></div></form></div>}
@@ -3301,6 +3535,8 @@ function EmailsPage({ notify, onDirtyChange = () => {}, saveActionRef }) {
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -3680,6 +3916,7 @@ function SettingsPage({ tab, notify }) {
   const saveActionRef = useRef(null);
   const previousTabRef = useRef(tab);
   const confirmedNavigationRef = useRef(false);
+  const [pendingLeaveTarget, setPendingLeaveTarget] = useState("");
   const tabPath = (key) => `/admin/settings/${key}`;
   const activeTab = settingsTabGroups.flatMap((group) => group.tabs).find(([key]) => key === tab)
     || ["general", "General"];
@@ -3690,25 +3927,19 @@ function SettingsPage({ tab, notify }) {
       if (!anchor || !unsaved || anchor.target === "_blank") return;
       const destination = new URL(anchor.href, window.location.href);
       if (destination.origin !== window.location.origin || destination.pathname === window.location.pathname) return;
-      if (!window.confirm("You have unsaved changes. Leave this settings tab without saving?")) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      confirmedNavigationRef.current = true;
-      setUnsaved(false);
       event.preventDefault();
-      router.push(`${destination.pathname}${destination.search}${destination.hash}`);
+      event.stopPropagation();
+      setPendingLeaveTarget(`${destination.pathname}${destination.search}${destination.hash}`);
     }
     document.addEventListener("click", guardNavigation, true);
     return () => document.removeEventListener("click", guardNavigation, true);
-  }, [unsaved, router]);
+  }, [unsaved]);
 
   useEffect(() => {
     const previousTab = previousTabRef.current;
     if (previousTab === tab) return;
-    if (unsaved && !confirmedNavigationRef.current
-      && !window.confirm("You have unsaved changes. Leave this settings tab without saving?")) {
+    if (unsaved && !confirmedNavigationRef.current) {
+      setPendingLeaveTarget(tabPath(tab));
       router.replace(tabPath(previousTab));
       return;
     }
@@ -3785,6 +4016,20 @@ function SettingsPage({ tab, notify }) {
           </div>
         </div>
       </div>
+      <AdminConfirmModal
+        open={Boolean(pendingLeaveTarget)}
+        title="Unsaved changes"
+        message="Leave this settings tab without saving your changes?"
+        confirmLabel="Leave"
+        onCancel={() => setPendingLeaveTarget("")}
+        onConfirm={() => {
+          const target = pendingLeaveTarget;
+          setPendingLeaveTarget("");
+          confirmedNavigationRef.current = true;
+          setUnsaved(false);
+          if (target) router.push(target);
+        }}
+      />
     </>
   );
 }

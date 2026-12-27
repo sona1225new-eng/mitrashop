@@ -5,6 +5,7 @@ import { categorySchema } from "../../../../../src/lib/adminSchemas.js";
 import { databaseError, readJson, validationError } from "../../../../../src/lib/http.js";
 import Category from "../../../../../src/models/Category.js";
 import Product from "../../../../../src/models/Product.js";
+import { sanitizeRichHtml } from "../../../../../src/lib/articleContent.js";
 import mongoose from "mongoose";
 
 export async function PATCH(request, context) {
@@ -32,7 +33,11 @@ export async function PATCH(request, context) {
         return Response.json({ error: "Move this category's subcategories before making it a subcategory." }, { status: 400 });
       }
     }
-    const item = await Category.findByIdAndUpdate(id, parsed.data, { new: true, runValidators: true });
+    const item = await Category.findByIdAndUpdate(
+      id,
+      { ...parsed.data, description: sanitizeRichHtml(parsed.data.description || "") },
+      { new: true, runValidators: true },
+    );
     if (!item) return Response.json({ error: "Category not found." }, { status: 404 });
     revalidateStorefront();
     return Response.json({ item });

@@ -27,11 +27,15 @@ export default function ListingProductCard({ product, alsoIn }) {
     action();
   };
 
+  const displayName = (product.shortName && product.shortName.trim()) || product.name;
+  const shortDesc = product.shortDescription || "";
+
   return (
     <Link
       className="listing-product-card"
       href={`/product/${product.id}`}
       aria-label={`View ${product.name}`}
+      title={product.name}
     >
       <span className="listing-product-card__media">
         {imageUnavailable ? (
@@ -63,7 +67,8 @@ export default function ListingProductCard({ product, alsoIn }) {
       </span>
       <span className="listing-product-card__body">
         <span className="listing-product-card__category">{product.category}</span>
-        <span className="listing-product-card__title">{product.name}</span>
+        <span className="listing-product-card__title" title={product.name}>{displayName}</span>
+        {shortDesc && <span className="listing-product-card__desc">{shortDesc}</span>}
         <span className="listing-product-card__rating" aria-label={`${rating} out of 5 stars, ${product.reviews || 0} reviews`}>
           <span aria-hidden="true">★</span> {rating || "—"} ({product.reviews || 0})
         </span>

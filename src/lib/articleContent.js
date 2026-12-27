@@ -1,25 +1,30 @@
 import sanitizeHtml from "sanitize-html";
 
-const articleHtmlOptions = {
+const richHtmlOptions = {
   allowedTags: [
-    "a", "blockquote", "br", "button", "caption", "code", "del", "div", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img",
-    "li", "ol", "p", "pre", "s", "span", "strong", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul",
+    "a", "b", "blockquote", "br", "button", "caption", "code", "del", "div", "em", "figcaption", "figure",
+    "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img", "li", "ol", "p", "pre", "s", "span",
+    "strong", "sub", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul",
   ],
   allowedAttributes: {
-    a: ["href", "name", "target", "rel"],
+    a: ["href", "name", "target", "rel", "title"],
     blockquote: ["style"],
     button: ["class", "type"],
     code: ["class"],
     div: ["class", "style"],
-    h1: ["style"],
-    h2: ["style"],
-    h3: ["style"],
-    h4: ["style"],
-    h5: ["style"],
-    h6: ["style"],
-    img: ["src", "alt", "title"],
+    h1: ["style", "id"],
+    h2: ["style", "id"],
+    h3: ["style", "id"],
+    h4: ["style", "id"],
+    h5: ["style", "id"],
+    h6: ["style", "id"],
+    img: ["src", "alt", "title", "width", "height"],
     p: ["style"],
-    span: ["class"],
+    pre: ["class"],
+    span: ["class", "style"],
+    table: ["style"],
+    td: ["colspan", "rowspan", "style"],
+    th: ["colspan", "rowspan", "scope", "style"],
   },
   allowedStyles: {
     blockquote: { "text-align": [/^(left|center|right|justify)$/] },
@@ -31,12 +36,15 @@ const articleHtmlOptions = {
     h5: { "text-align": [/^(left|center|right|justify)$/] },
     h6: { "text-align": [/^(left|center|right|justify)$/] },
     p: { "text-align": [/^(left|center|right|justify)$/] },
+    td: { "text-align": [/^(left|center|right|justify)$/] },
+    th: { "text-align": [/^(left|center|right|justify)$/] },
   },
   allowedClasses: {
     button: ["article-code-block__copy"],
     code: ["language-*"],
+    pre: ["language-*"],
     div: ["article-code-block", "article-code-block__header"],
-    span: ["article-code-block__language"],
+    span: ["article-code-block__language", "token", "*"],
   },
   allowedSchemes: ["http", "https", "mailto"],
   allowedSchemesByTag: { img: ["http", "https"] },
@@ -54,11 +62,21 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-export function sanitizeArticleContent(content) {
+export function plainTextToHtml(content) {
   const source = String(content || "");
-  const hasArticleMarkup = /<\/?(?:a|blockquote|br|button|caption|code|del|div|em|h[1-6]|hr|img|li|ol|p|pre|s|span|strong|table|tbody|td|tfoot|th|thead|tr|u|ul)(?:\s|>|\/)/i.test(source);
-  const html = hasArticleMarkup
-    ? source
-    : source.split(/\n\s*\n/).map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`).join("");
-  return sanitizeHtml(html, articleHtmlOptions);
+  if (!source.trim()) return "";
+  const hasMarkup = /<\/?(?:a|b|blockquote|br|button|caption|code|del|div|em|figcaption|figure|h[1-6]|hr|i|img|li|ol|p|pre|s|span|strong|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul)(?:\s|>|\/)/i.test(source);
+  if (hasMarkup) return source;
+  return source
+    .split(/\n\s*\n/)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`)
+    .join("");
 }
+
+export function sanitizeRichHtml(content) {
+  const html = plainTextToHtml(content);
+  if (!html) return "";
+  return sanitizeHtml(html, richHtmlOptions);
+}
+
+export const sanitizeArticleContent = sanitizeRichHtml;

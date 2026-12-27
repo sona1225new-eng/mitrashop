@@ -14,6 +14,7 @@
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",
+    "hugerte": "^1.0.15",
     "jose": "^6.2.19",
     "jszip": "^3.10.2",
     "mongoose": "^9.13.1",

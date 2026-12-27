@@ -10,6 +10,7 @@ import Category from "../../../../../src/models/Category.js";
 import mongoose from "mongoose";
 import { syncLegacyProjectFields } from "../../../../../src/lib/projectKitOptions.js";
 import { validateProductCategories } from "../../../../../src/lib/validateProductCategories.js";
+import { sanitizeRichHtml } from "../../../../../src/lib/articleContent.js";
 
 export async function PATCH(request, context) {
   const authError = await requireAdminApi();
@@ -29,7 +30,10 @@ export async function PATCH(request, context) {
       disallowReadyMadeProjects: parsed.data.type === "product" && changingCategory,
     });
     if (categoryError) return Response.json({ error: categoryError }, { status: 400 });
-    const data = syncLegacyProjectFields({ ...parsed.data });
+    const data = syncLegacyProjectFields({
+      ...parsed.data,
+      description: sanitizeRichHtml(parsed.data.description || ""),
+    });
     if (data.type === "project") {
       data.slug = await getAvailableProjectSlug(data.slug, existing._id);
     } else if (await ProductSlugRedirect.exists({ oldSlug: data.slug, productId: { $ne: existing._id } })) {

@@ -43,6 +43,7 @@ async function prepareRows(parsedCsv, duplicateAction) {
     }
     const values = {
       ...row.values,
+      shortName: row.values.shortname || row.values["short name"] || "",
       categoryId: row.values.categoryid || row.values["category id"] || "",
       categoryName: row.values.categoryname || "",
       category: row.values.category || "",
@@ -190,6 +191,7 @@ export async function POST(request) {
     const updateFields = (entry) => {
       const fields = {
         name: entry.data.name,
+        shortName: entry.data.shortName || "",
         slug: entry.data.slug,
         category: entry.category?._id || null,
         subcategory: entry.subcategory?._id || null,

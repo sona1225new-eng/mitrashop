@@ -1,5 +1,6 @@
 export const PRODUCT_CSV_HEADERS = [
   "name",
+  "shortName",
   "slug",
   "categoryId",
   "categoryName",
@@ -41,6 +42,7 @@ export function serializeCsv(rows, { includeBom = false } = {}) {
 
 export function createSampleCsv(category = null, subcategory = null) {
   const sample = [
+    "Sample LED Kit",
     "Sample LED Kit",
     "sample-led-kit",
     category?._id ? String(category._id) : "",

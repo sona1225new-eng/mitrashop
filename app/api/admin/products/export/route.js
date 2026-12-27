@@ -28,6 +28,7 @@ export async function GET(request) {
       .lean();
     const rows = products.map((product) => [
       product.name,
+      product.shortName || "",
       product.slug,
       product.category?._id ? String(product.category._id) : "",
       product.category?.name || "",

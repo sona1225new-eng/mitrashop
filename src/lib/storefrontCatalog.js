@@ -4,6 +4,7 @@ import Category from "../models/Category.js";
 import Product from "../models/Product.js";
 import { getDefaultProjectKitOption, getProjectFromPrice, getProjectKitOptions } from "./projectKitOptions.js";
 import { formatSpecifications } from "./productSpecifications.js";
+import { sanitizeRichHtml } from "./articleContent.js";
 
 export function categoryTree(categories, products) {
   const productIds = new Map();
@@ -17,7 +18,9 @@ export function categoryTree(categories, products) {
     name: category.name,
     slug: category.slug,
     image: category.image,
-    description: category.description,
+    description: /<\/?[a-z][\s\S]*>/i.test(String(category.description || ""))
+      ? sanitizeRichHtml(category.description)
+      : (category.description || ""),
     aliases: category.aliases || [],
     productIds: productIds.get(String(category._id)) || [],
     subcategories: [],
@@ -44,6 +47,21 @@ export function categoryTree(categories, products) {
   };
   roots.forEach(collectDescendantProducts);
   return roots;
+}
+
+function toShortPlainText(html, maxLen = 180) {
+  const plain = String(html || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!plain) return "";
+  return plain.length > maxLen ? `${plain.slice(0, maxLen - 1).trim()}…` : plain;
 }
 
 export const getStorefrontCatalog = cache(async () => {
@@ -80,13 +98,15 @@ export const getStorefrontCatalog = cache(async () => {
       id: product.slug,
       slug: product.slug,
       name: product.name,
+      shortName: product.shortName || "",
       category: categoryNames.get(String(product.category)) || "Shop",
       categoryId: product.category ? String(product.category) : "",
       categorySlug: category?.slug || "",
       subcategory: subcategory?.name || "",
       subcategoryId: product.subcategory ? String(product.subcategory) : "",
       subcategorySlug: subcategory?.slug || "",
-      description: product.description || "",
+      description: product.description ? sanitizeRichHtml(product.description) : "",
+      shortDescription: toShortPlainText(product.description),
       specifications: formatSpecifications(product.specifications),
       image,
       images: product.images || [],

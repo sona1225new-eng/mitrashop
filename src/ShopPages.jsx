@@ -71,7 +71,7 @@ function CompactProductCard({ product }) {
       </div>
       <div className="shop-recommendation-card__body">
         <span>{product.brand || brandFor(product)}</span>
-        <h3><Link href={`/product/${product.id}`}>{product.name}</Link></h3>
+        <h3 title={product.name}><Link href={`/product/${product.id}`}>{(product.shortName && product.shortName.trim()) || product.name}</Link></h3>
         <strong>{money(product.price)}</strong>
         {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
       </div>
@@ -120,7 +120,8 @@ function ProductCard({ product, categoryListing = false }) {
       </div>
       <div className="shop-product-card__body">
         <span className="shop-product-category">{product.category}</span>
-        <h3><Link href={`/product/${product.id}`}>{product.name}</Link></h3>
+        <h3 title={product.name}><Link href={`/product/${product.id}`}>{(product.shortName && product.shortName.trim()) || product.name}</Link></h3>
+        {product.shortDescription && <p className="shop-product-card__desc">{product.shortDescription}</p>}
         <div className={`shop-rating${categoryListing ? " shop-rating--category" : ""}`}>
           {categoryListing ? (
             <>
@@ -536,7 +537,9 @@ function CategoryPage({ slug }) {
         <header className="shop-category-intro">
           <span className="shop-eyebrow">SHOP BY CATEGORY</span>
           <h1 className="robu-cat-title">{pageTitle}</h1>
-          <p className="robu-cat-description">{pageDescription}</p>
+          {/<\/?[a-z][\s\S]*>/i.test(String(pageDescription || ""))
+          ? <div className="robu-cat-description rich-html-content" dangerouslySetInnerHTML={{ __html: pageDescription }} />
+          : <p className="robu-cat-description">{pageDescription}</p>}
         </header>
 
         {subcategoryItems.length > 0 && (
@@ -604,7 +607,7 @@ function ProductPage({ slug }) {
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
   const [selectedKitOptionId, setSelectedKitOptionId] = useState("");
   const [quantity, setQuantity] = useState(1);
-  const [compareSelected, setCompareSelected] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
   const [pincode, setPincode] = useState("");
   const [pincodeMessage, setPincodeMessage] = useState("");
   const [shareMessage, setShareMessage] = useState("");
@@ -859,9 +862,22 @@ function ProductPage({ slug }) {
   ];
   const effectiveTab = availableTabs.some(([id]) => id === activeTab) ? activeTab : (availableTabs[0]?.[0] || "reviews");
 
+  const hasLongDescription = Boolean(product.shortDescription && String(product.description || "").replace(/<[^>]*>/g, " ").trim().length > 420);
+
   const tabContent = effectiveTab === "description"
     ? <div className="shop-product-description-copy">
-      {product.description && String(product.description).trim() && <p>{product.description}</p>}
+      {product.description && String(product.description).trim() && (
+        <div className={`shop-product-desc-wrap${hasLongDescription && !descExpanded ? " is-collapsed" : ""}`}>
+          {/<\/?[a-z][\s\S]*>/i.test(String(product.description))
+            ? <div className="rich-html-content" dangerouslySetInnerHTML={{ __html: product.description }} />
+            : <p>{product.description}</p>}
+        </div>
+      )}
+      {hasLongDescription && (
+        <button type="button" className="shop-read-more-btn" onClick={() => setDescExpanded((v) => !v)}>
+          {descExpanded ? "Show less" : "Read more"}
+        </button>
+      )}
       {features.length > 0 && <>
         <h3>Key features</h3>
         <ul>{features.map((feature, index) => <li key={`${feature}-${index}`}>{typeof feature === "string" ? feature : feature.name || feature.label}</li>)}</ul>
@@ -892,7 +908,7 @@ function ProductPage({ slug }) {
       <Breadcrumbs items={[
         { label: prodCategory.name, href: `/category/${prodCategory.slug}` },
         ...(prodCategory.subcategorySlug ? [{ label: prodCategory.subcategoryName, href: `/category/${prodCategory.subcategorySlug}` }] : []),
-        { label: product.name },
+        { label: (product.shortName && product.shortName.trim()) || product.name },
       ]} />
       <div className="shop-product-detail">
         <aside className="shop-product-gallery-sticky" ref={galleryColumnRef}>
@@ -940,7 +956,7 @@ function ProductPage({ slug }) {
               {manufacturer ? <span className="shop-product-brand">{manufacturer}</span> : <span />}
               <span className={`shop-product-stock${unavailable ? " is-unavailable" : !hasStockData ? " is-unknown" : ""}`}><i />{stockLabel}</span>
             </div>
-            <h1>{product.name}</h1>
+            <h1 className="shop-product-title" title={product.name}>{(product.shortName && product.shortName.trim()) || product.name}</h1>
             {product.type !== "project" && <div className="shop-product-counts"><small>{views.toLocaleString("en-IN")} views</small>{cartQuantity > 0 && <small>In cart: {cartQuantity}</small>}</div>}
             <div className="shop-product-rating"><span aria-label={`${rating} out of 5 stars`}>{"★".repeat(ratingStars)}{"☆".repeat(5 - ratingStars)}</span><strong>{rating ? rating.toFixed(1) : "—"}</strong><a href="#product-information-panel" onClick={() => setActiveTab("reviews")}>{reviewCount} reviews</a>{selectedKitProduct.sku ? <small>SKU: {selectedKitProduct.sku}</small> : null}</div>
             <div className="shop-product-price-card">
@@ -1007,7 +1023,6 @@ function ProductPage({ slug }) {
               <button type="button" aria-label="Increase quantity" onClick={increasePurchaseQuantity}>+</button>
             </div>
             <button className="shop-product-outline-action" type="button" aria-pressed={saved} onClick={() => toggleWishlist(product)}>{saved ? "♥ Saved" : "♡ Wishlist"}</button>
-            <button className={`shop-product-outline-action${compareSelected ? " is-selected" : ""}`} type="button" aria-pressed={compareSelected} onClick={() => setCompareSelected((selected) => !selected)}>{compareSelected ? "✓ Compared" : "⇄ Compare"}</button>
           </div>
           <div className="shop-product-cta-row">
             <button className="shop-product-add-button" type="button" disabled={unavailable} onClick={() => addToCart(selectedKitProduct, quantity)}>Add to Cart</button>

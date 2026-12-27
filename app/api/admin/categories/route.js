@@ -5,6 +5,7 @@ import { categorySchema } from "../../../../src/lib/adminSchemas.js";
 import { databaseError, readJson, validationError } from "../../../../src/lib/http.js";
 import Category from "../../../../src/models/Category.js";
 import Product from "../../../../src/models/Product.js";
+import { sanitizeRichHtml } from "../../../../src/lib/articleContent.js";
 import mongoose from "mongoose";
 
 export async function GET() {
@@ -54,7 +55,10 @@ export async function POST(request) {
       }
       if (parent.parent) return Response.json({ error: "Subcategories cannot have their own subcategories." }, { status: 400 });
     }
-    const item = await Category.create(parsed.data);
+    const item = await Category.create({
+      ...parsed.data,
+      description: sanitizeRichHtml(parsed.data.description || ""),
+    });
     revalidateStorefront();
     return Response.json({ item }, { status: 201 });
   } catch (error) {

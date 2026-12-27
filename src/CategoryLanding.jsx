@@ -79,9 +79,13 @@ export default function CategoryLanding({ categoryName, description, subCategori
       </nav>
 
       <h1 className="shop-category-landing__title">{categoryName}</h1>
-      <p className="shop-category-landing__description">
-        <strong>{categoryName}</strong> — {description}
-      </p>
+      {/<\/?[a-z][\s\S]*>/i.test(String(description || "")) ? (
+        <div className="shop-category-landing__description rich-html-content" dangerouslySetInnerHTML={{ __html: description }} />
+      ) : (
+        <p className="shop-category-landing__description">
+          <strong>{categoryName}</strong> — {description}
+        </p>
+      )}
 
       <div className="shop-category-landing__trust" aria-label="Store assurances">
         {CATEGORY_TRUST_BADGES.map((badge) => (

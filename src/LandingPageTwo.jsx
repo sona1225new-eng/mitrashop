@@ -686,7 +686,7 @@ export function ProductCard({ product }) {
       </div>
       <div className="l2-product__body">
         <p>{product.category}</p>
-        <h3><Link href={`/product/${product.id}`}>{product.name}</Link></h3>
+        <h3 title={product.name}><Link href={`/product/${product.id}`}>{(product.shortName && product.shortName.trim()) || product.name}</Link></h3>
         <div className="l2-product__rating"><span>★★★★★</span><small>{product.reviews} reviews</small></div>
         {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
         <div className="l2-product__buy">
