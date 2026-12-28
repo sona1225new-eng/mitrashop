@@ -324,6 +324,7 @@
 
 /* ---------- Public Rich HTML Content ---------- */
 .rich-html-content {
+  max-width: 72ch;
   color: #2f2642;
   font-family: "DM Sans", sans-serif;
   line-height: 1.7;

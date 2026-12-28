@@ -2,6 +2,8 @@ import { BlogArticlePage } from "../../../src/BlogPages.jsx";
 import { absoluteUrl, buildMetadata, getPublishedArticle, getSeoSettings, serializeJsonLd } from "../../../src/lib/seo.js";
 import { sanitizeArticleContent } from "../../../src/lib/articleContent.js";
 
+export const revalidate = 300;
+
 export async function generateMetadata({ params }) {
   const { slug } = await params;
   const [article, settings] = await Promise.all([getPublishedArticle(slug), getSeoSettings()]);

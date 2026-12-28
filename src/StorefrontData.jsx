@@ -155,7 +155,17 @@ export function findCatalogCategoryMatch(categories, slug) {
 
 export function productImageUrl(image, width = 900, quality = 85) {
   if (!image) return "";
-  if (/^https?:\/\//i.test(image)) return image;
-  const photoId = String(image).replace(/^photo:/, "").replace(/\s+/g, "");
+  const raw = String(image).trim();
+  if (/^https?:\/\//i.test(raw)) {
+    if (raw.includes("res.cloudinary.com/") && raw.includes("/image/upload/")) {
+      const [prefix, rest] = raw.split("/image/upload/");
+      if (rest && !/^(?:f_|q_|w_|c_)/.test(rest)) {
+        const w = Math.max(120, Math.min(1800, Number(width) || 900));
+        return `${prefix}/image/upload/f_auto,q_auto,w_${w},c_limit/${rest}`;
+      }
+    }
+    return raw;
+  }
+  const photoId = raw.replace(/^photo:/, "").replace(/\s+/g, "");
   return `https://images.unsplash.com/${photoId}?auto=format&fit=crop&w=${width}&q=${quality}`;
 }

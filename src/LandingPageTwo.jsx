@@ -623,7 +623,7 @@ function Hero() {
         </div>
         <div className="l2-hero__slider" aria-label="Featured offers">
           <div className="l2-hero__banner" aria-live="off">
-            <img className="l2-hero__banner-image" key={current.image} src={imageUrl(current.image, 1800)} alt="" />
+            <img className="l2-hero__banner-image" key={current.image} src={imageUrl(current.image, 1600)} alt={current.title} fetchPriority="high" decoding="async" />
             <div className="l2-hero__banner-shade"></div>
             <div className="l2-hero__slide-copy">
               <p>{current.kicker}</p>
@@ -1252,14 +1252,14 @@ export default function LandingPageTwo() {
         <Hero />
         <CategorySection />
         <ReadyMadeProjects />
+        <PromoSlider />
         <FeaturedProducts />
         <OurServices />
         <Services />
-        <GoogleReviews />
-        <PromoSlider />
         <BlogsAndTutorials />
         <ShoppingBenefits />
         <FeaturedBrands />
+        <GoogleReviews />
       </main>
       <Footer />
     </div>

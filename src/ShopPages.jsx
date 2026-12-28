@@ -9,6 +9,7 @@ import { useShopStore } from "./ShopStore.jsx";
 import { getCartProductKey, getProductStockLimit } from "./lib/cartStock.js";
 import { getDefaultProjectKitOption, getProjectFromPrice, getProjectKitOptions } from "./lib/projectKitOptions.js";
 import { parseSpecifications } from "./lib/productSpecifications.js";
+import { cleanSpecificationItem, renderPlainDescription } from "./lib/productDisplayFormat.js";
 import { pdfCategories, findCategoryBySlug } from "./categoriesData.js";
 import { findCatalogCategoryMatch, productImageUrl, useStorefrontData } from "./StorefrontData.jsx";
 import CategoryLanding from "./CategoryLanding.jsx";
@@ -756,7 +757,7 @@ function ProductPage({ slug }) {
       .filter((item) => item && item.id !== product.id)
       .map((item) => [item.id, item])
   ).values()).slice(0, 12);
-  const specifications = parseSpecifications(product.specifications);
+  const specifications = parseSpecifications(product.specifications).map(cleanSpecificationItem);
   const manufacturer = typeof product.manufacturer === "string"
     ? product.manufacturer.trim()
     : product.brand !== undefined
@@ -870,7 +871,7 @@ function ProductPage({ slug }) {
         <div className={`shop-product-desc-wrap${hasLongDescription && !descExpanded ? " is-collapsed" : ""}`}>
           {/<\/?[a-z][\s\S]*>/i.test(String(product.description))
             ? <div className="rich-html-content" dangerouslySetInnerHTML={{ __html: product.description }} />
-            : <p>{product.description}</p>}
+            : <div className="rich-html-content">{renderPlainDescription(product.description, specifications)}</div>}
         </div>
       )}
       {hasLongDescription && (

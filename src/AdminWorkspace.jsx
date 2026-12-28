@@ -13,12 +13,15 @@ import { getProjectFromPrice } from "./lib/projectKitOptions.js";
 import { getCategoryDepth, getCategoryRoot, resolveProductFormCategories } from "./lib/productTaxonomy.js";
 import { buildAdminCategoryRows, getAdminCategoryParentId, getAdminCategoryParentOptions } from "./lib/adminCategoryTree.js";
 import { formatSpecifications, normalizeSpecifications } from "./lib/productSpecifications.js";
-import { MediaPage, MediaPickerModal, uploadFilesToMediaLibrary } from "./components/AdminMediaPicker.jsx";
-import BackupRestorePanel from "./components/BackupRestorePanel.jsx";
-import ClearDataPanel from "./components/ClearDataPanel.jsx";
-import HelpGuidePage from "./components/HelpGuidePage.jsx";
+import { uploadFilesToMediaLibrary } from "./components/AdminMediaPicker.jsx";
 import AdminConfirmModal from "./components/AdminConfirmModal.jsx";
 import { GETTING_STARTED_STEPS } from "./lib/adminHelpGuide.js";
+
+const MediaPage = dynamic(() => import("./components/AdminMediaPicker.jsx").then((m) => m.MediaPage), { ssr: false });
+const MediaPickerModal = dynamic(() => import("./components/AdminMediaPicker.jsx").then((m) => m.MediaPickerModal), { ssr: false });
+const BackupRestorePanel = dynamic(() => import("./components/BackupRestorePanel.jsx"), { ssr: false });
+const ClearDataPanel = dynamic(() => import("./components/ClearDataPanel.jsx"), { ssr: false });
+const HelpGuidePage = dynamic(() => import("./components/HelpGuidePage.jsx"), { ssr: false });
 
 const HugeRichTextEditor = dynamic(() => import("./components/RichTextEditor.jsx"), {
   ssr: false,

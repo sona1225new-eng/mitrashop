@@ -639,13 +639,13 @@
 .l2-services h3 { margin: 0 0 7px; font-size: 12px; }
 .l2-services p { margin: 0; color: #716887; font-size: 9px; line-height: 1.6; }
 
-.l2-reviews { padding: 42px 0; color: #fff; background: var(--l2-theme-deep); }
+.l2-reviews { padding: 56px 0; color: #280068; background: #f1edfd; }
 .l2-reviews__inner { display: grid; grid-template-columns: 1fr 1.25fr; align-items: center; gap: 70px; }
 .l2-reviews__brand { display: flex; align-items: flex-start; gap: 18px; }
-.l2-google { display: grid; width: 58px; height: 58px; flex: none; place-items: center; border-radius: 50%; color: var(--l2-theme-accent); background: #fff; font-family: Arial, sans-serif; font-size: 31px; font-weight: 800; }
-.l2-reviews__brand small { color: #d3c4f4; font-size: 9px; letter-spacing: .16em; }
-.l2-reviews__brand h2 { max-width: 350px; margin: 8px 0 0; font-family: "Manrope", sans-serif; font-size: 27px; line-height: 1.25; }
-.l2-review-card { position: relative; min-height: 210px; border: 1px solid rgba(242,237,255,.2); border-radius: 5px; padding: 25px 28px; background: rgba(242,237,255,.08); }
+.l2-google { display: grid; width: 58px; height: 58px; flex: none; place-items: center; border: 1px solid #ddd6f3; border-radius: 50%; color: var(--l2-theme-accent); background: #fff; font-family: Arial, sans-serif; font-size: 31px; font-weight: 800; }
+.l2-reviews__brand small { color: #6b35c9; font-size: 9px; letter-spacing: .16em; }
+.l2-reviews__brand h2 { max-width: 350px; margin: 8px 0 0; color: #280068; font-family: "Manrope", sans-serif; font-size: 27px; line-height: 1.25; }
+.l2-review-card { position: relative; min-height: 210px; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 25px 28px; color: #fff; background: #280068; }
 .l2-review-card__stars { color: #bda2ff; letter-spacing: 3px; }
 .l2-review-card blockquote { min-height: 58px; margin: 14px 0 8px; color: #e4dcf8; font-size: 15px; line-height: 1.55; }
 .l2-review-card strong { display: block; margin-bottom: 13px; font-size: 10px; }
@@ -872,7 +872,7 @@
   .l2-services__grid { grid-template-columns: 1fr 1fr; }
   .l2-services__grid article { min-height: 118px; align-items: flex-start; flex-direction: column; gap: 8px; padding: 14px; }
   .l2-services__grid article > span { font-size: 20px; }
-  .l2-reviews { padding: 35px 0; }
+  .l2-reviews { padding: 32px 0; }
   .l2-reviews__inner { grid-template-columns: 1fr; gap: 22px; }
   .l2-reviews__brand h2 { font-size: 22px; }
   .l2-review-card { min-height: 200px; padding: 20px; }

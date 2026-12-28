@@ -3,6 +3,8 @@ import { findCategoryBySlug, pdfCategories } from "../../../src/categoriesData.j
 import { loadStorefrontCatalog } from "../../../src/lib/storefrontCatalog.js";
 import { absoluteUrl, buildMetadata, getSeoSettings, serializeJsonLd } from "../../../src/lib/seo.js";
 
+export const revalidate = 300;
+
 function getCategoryPageData(slug) {
   const match = findCategoryBySlug(slug);
   const category = match?.category || pdfCategories[0];

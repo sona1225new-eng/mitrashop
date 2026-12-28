@@ -50,7 +50,7 @@
 
 ---
 
-## PHASE 4 — Website Speed & Performance (`Pending`)
+## PHASE 4 — Website Speed & Performance (`Done`)
 - **Before Baseline:** Record current `npm run build` route/bundle metrics before Phase 4 changes.
 - **Images (`src/StorefrontData.jsx`, `src/LandingPageTwo.jsx`, `src/ShopPages.jsx`):**
   - Inject Cloudinary `f_auto,q_auto,w_<width>` transforms in `productImageUrl` for Cloudinary URLs.

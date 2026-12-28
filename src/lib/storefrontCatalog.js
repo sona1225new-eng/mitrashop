@@ -105,7 +105,11 @@ export const getStorefrontCatalog = cache(async () => {
       subcategory: subcategory?.name || "",
       subcategoryId: product.subcategory ? String(product.subcategory) : "",
       subcategorySlug: subcategory?.slug || "",
-      description: product.description ? sanitizeRichHtml(product.description) : "",
+      description: product.description
+        ? (/<\/?[a-z][\s\S]*>/i.test(String(product.description))
+            ? sanitizeRichHtml(product.description)
+            : String(product.description))
+        : "",
       shortDescription: toShortPlainText(product.description),
       specifications: formatSpecifications(product.specifications),
       image,

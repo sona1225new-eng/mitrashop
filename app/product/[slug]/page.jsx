@@ -5,6 +5,8 @@ import { loadStorefrontCatalog } from "../../../src/lib/storefrontCatalog.js";
 import { absoluteUrl, buildMetadata, getSeoSettings, serializeJsonLd } from "../../../src/lib/seo.js";
 import { getProjectKitOptions, getProjectFromPrice } from "../../../src/lib/projectKitOptions.js";
 
+export const revalidate = 300;
+
 export async function generateMetadata({ params }) {
   const { slug } = await params;
   const [catalog, settings] = await Promise.all([loadStorefrontCatalog(), getSeoSettings()]);
