@@ -8,6 +8,7 @@ import { useAuth } from "./AuthStore.jsx";
 import { useStorefrontData, productImageUrl } from "./StorefrontData.jsx";
 import { submitWithRecaptcha } from "./lib/useRecaptcha.js";
 import { getProjectFromPrice } from "./lib/projectKitOptions.js";
+import { CALCULATORS } from "./lib/calculators.js";
 
 const imageUrl = (image, width = 700) => productImageUrl(image, width, 82);
 
@@ -909,40 +910,16 @@ function BlogsAndTutorials() {
 }
 
 export function Footer() {
-  const [newsletterEmail, setNewsletterEmail] = useState("");
-  const [newsletterBusy, setNewsletterBusy] = useState(false);
-  const [newsletterStatus, setNewsletterStatus] = useState({ type: "", text: "" });
   const [openSections, setOpenSections] = useState({
     shop: true,
     help: false,
     company: false,
-    newsletter: false,
+    calculators: false,
   });
 
   const toggleSection = (key) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
-
-  async function submitNewsletter(event) {
-    event.preventDefault();
-    if (!newsletterEmail.trim()) return;
-    setNewsletterBusy(true);
-    setNewsletterStatus({ type: "", text: "" });
-    try {
-      const { response, data: result } = await submitWithRecaptcha("newsletter", (recaptchaToken) => fetch("/api/newsletter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: newsletterEmail.trim(), recaptchaToken }),
-      }));
-      if (!response.ok) throw new Error(result.error || "Could not subscribe.");
-      setNewsletterEmail("");
-      setNewsletterStatus({ type: "success", text: result.message || "Subscribed!" });
-    } catch (err) {
-      setNewsletterStatus({ type: "error", text: err.message });
-    } finally {
-      setNewsletterBusy(false);
-    }
-  }
 
   return (
     <footer className="l2-footer">
@@ -982,15 +959,18 @@ export function Footer() {
               <a href="#top">About Mitra Shop</a><a href="#tutorials">Project inspiration</a><a href="/blog">Journal</a><a href="#support">Privacy</a><a href="#support">Terms</a>
             </div>
           </div>
-          <div className="l2-footer__section l2-footer__newsletter">
+          <div className="l2-footer__section l2-footer__calculators">
             <h3>
-              <button type="button" className="l2-footer__accordion-btn" aria-expanded={openSections.newsletter} onClick={() => toggleSection("newsletter")}>
-                <span>Stay curious</span>
-                <span className="l2-footer__accordion-icon" aria-hidden="true">{openSections.newsletter ? "−" : "+"}</span>
+              <button type="button" className="l2-footer__accordion-btn" aria-expanded={openSections.calculators} onClick={() => toggleSection("calculators")}>
+                <span>Calculators</span>
+                <span className="l2-footer__accordion-icon" aria-hidden="true">{openSections.calculators ? "−" : "+"}</span>
               </button>
             </h3>
-            <div className={`l2-footer__accordion-panel${openSections.newsletter ? " is-open" : ""}`}>
-              <p>Get project ideas and occasional shop updates.</p><form onSubmit={submitNewsletter}><input type="email" placeholder="Email address" aria-label="Email address" value={newsletterEmail} onChange={(e) => setNewsletterEmail(e.target.value)} required /><button type="submit" aria-label={newsletterBusy ? "Loading..." : "Subscribe"} disabled={newsletterBusy}>{newsletterBusy ? "Loading..." : "→"}</button></form>{newsletterStatus.text && <small className={`l2-newsletter-msg l2-newsletter-msg--${newsletterStatus.type}`} role="status">{newsletterStatus.text}</small>}
+            <div className={`l2-footer__accordion-panel${openSections.calculators ? " is-open" : ""}`}>
+              {CALCULATORS.map((calc) => (
+                <Link key={calc.slug} href={`/calculators/${calc.slug}`}>{calc.title}</Link>
+              ))}
+              <Link href="/calculators" className="l2-footer__calc-all">View all calculators</Link>
             </div>
           </div>
         </div>
@@ -1244,7 +1224,7 @@ function ReadyMadeProjects() {
   );
 }
 
-export default function LandingPageTwo() {
+export default function LandingPageTwo({ calculatorsSection = null }) {
   return (
     <div className="l2-page" id="top">
       <Header />
@@ -1255,6 +1235,7 @@ export default function LandingPageTwo() {
         <PromoSlider />
         <FeaturedProducts />
         <OurServices />
+        {calculatorsSection}
         <Services />
         <BlogsAndTutorials />
         <ShoppingBenefits />
