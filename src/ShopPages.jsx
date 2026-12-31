@@ -98,7 +98,7 @@ function ProductCard({ product, categoryListing = false }) {
   const filledStars = Math.max(0, Math.min(5, Math.round(rating)));
 
   return (
-    <article className="shop-product-card">
+    <article className={`shop-product-card${categoryListing ? " shop-product-card--listing" : ""}`}>
       <div className="shop-product-card__media">
         <Link href={`/product/${product.id}`} className="shop-product-card__img-link">
           {imageUnavailable
@@ -120,38 +120,27 @@ function ProductCard({ product, categoryListing = false }) {
         </button>
       </div>
       <div className="shop-product-card__body">
-        <span className="shop-product-category">{product.category}</span>
+        {!categoryListing && <span className="shop-product-category">{product.category}</span>}
         <h3 title={product.name}><Link href={`/product/${product.id}`}>{(product.shortName && product.shortName.trim()) || product.name}</Link></h3>
-        {product.shortDescription && <p className="shop-product-card__desc">{product.shortDescription}</p>}
-        <div className={`shop-rating${categoryListing ? " shop-rating--category" : ""}`}>
-          {categoryListing ? (
-            <>
-              <span className="shop-rating__stars" aria-hidden="true">
-                <span className="shop-rating__stars-filled">{"★".repeat(filledStars)}</span>
-                <span className="shop-rating__stars-empty">{"☆".repeat(5 - filledStars)}</span>
-              </span>
-              <span className="shop-rating__value">{product.rating}</span>
-              <small>({product.reviews})</small>
-            </>
-          ) : (
-            <>
-              <span className="shop-rating__stars">
-                {"★".repeat(filledStars)}{"☆".repeat(5 - filledStars)}
-              </span>
-              <small>{product.rating} ({product.reviews})</small>
-            </>
-          )}
-        </div>
+        {!categoryListing && product.shortDescription && <p className="shop-product-card__desc">{product.shortDescription}</p>}
+        {!categoryListing && (
+          <div className="shop-rating">
+            <span className="shop-rating__stars">
+              {"★".repeat(filledStars)}{"☆".repeat(5 - filledStars)}
+            </span>
+            <small>{product.rating} ({product.reviews})</small>
+          </div>
+        )}
         <div className="shop-card-price-row">
           <strong className="shop-card-price">{product.type === "project" ? `From ${money(cardPrice)}` : money(product.price)}</strong>
           {product.type !== "project" && product.oldPrice && <del className="shop-card-old-price">{money(product.oldPrice)}</del>}
-          {savings && <span className="shop-card-savings">Save {money(savings)}</span>}
+          {!categoryListing && savings && <span className="shop-card-savings">Save {money(savings)}</span>}
         </div>
-        {cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
+        {!categoryListing && cartQuantity > 0 && <small className="shop-in-cart-indicator">In cart: {cartQuantity}</small>}
         <button className="shop-card-atc-btn" type="button" disabled={!inStock} onClick={() => addToCart(product)}>
           🛒 Add to Cart
         </button>
-        <Link className="shop-card-details-link" href={`/product/${product.id}`}>View Details</Link>
+        {!categoryListing && <Link className="shop-card-details-link" href={`/product/${product.id}`}>View Details</Link>}
       </div>
     </article>
   );
